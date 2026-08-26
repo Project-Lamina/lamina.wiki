@@ -15,8 +15,12 @@ The toolchain is four repositories:
 
 ## Start here
 
-**[Roadmap](Roadmap)** is the place to begin if you want to know where the project is,
-what each milestone has to prove, and how the Artery kernel target fits in.
+| Page | What it covers |
+|---|---|
+| **[Roadmap](Roadmap)** | Where the project is, what each milestone has to prove, and how the Artery kernel target fits in |
+| [Architecture](Architecture) | How a program travels from IR text to an executable, which crate owns each step, and a glossary |
+| [Releases](Releases) | Versioning, the two release channels, and what the `nightly` feature actually gates |
+| [Ecosystem](Ecosystem) | Projects built on Lamina, and what writing a frontend involves |
 
 For using it:
 

@@ -6,7 +6,10 @@ Cranelift underneath. `ras` assembles the result and `weld` links it, so the too
 can build a program end to end on its own.
 
 This page is the plan. Milestones come first, then the background needed to understand
-why they are ordered the way they are.
+why they are ordered the way they are. For how the pieces fit together see
+[Architecture](Architecture), for what the version numbers and `nightly` mean see
+[Releases](Releases), and for what is already built on Lamina see
+[Ecosystem](Ecosystem).
 
 **Contents**
 
