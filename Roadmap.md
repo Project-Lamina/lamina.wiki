@@ -130,14 +130,14 @@ the kernel. See [where the I/O builtins go](#where-do-the-io-builtins-go).
 | | Item | Detail |
 |---|---|---|
 | ○ | Move driver work out of `weld` | `weld` stops supplying CRT objects and stops inventing an interpreter path, including the hardcoded `/lib64/ld-linux-x86-64.so.2`. The Lamina driver supplies `crt1.o`, `-lc`, `--dynamic-linker`, and the search paths, derived from the target, the way `gcc` does before invoking `ld`. See [why](#ras-replaces-as-weld-replaces-ld) |
-| ○ | `ras` and `weld` as the default on x86_64 Linux | Both already work under `--assembler ras -c weld`. Making them the default is the point of having written them |
+| ○ | `ras` and `weld` as the default on x86_64 Linux | Both already work under `--assembler ras -c weld`. Making them the default is why they were written |
 | ○ | Split the toolchain flags | `--assembler` and `--linker` as separate choices. `--compiler` stays as a toolchain alias (`gnu`, `clang`, `msvc`, `lamina`). A named tool beats an alias, an alias beats detection, and an unknown value is an error rather than a silent fallback. Rename `AssemblerBackend::Lld`, which actually picks clang's integrated assembler, to `Clang` |
 
 **Testing.** See [Testing and CI](#testing-and-ci) for what the tier numbers mean.
 
 | | Item | Detail |
 |---|---|---|
-| ○ | Golden suite in CI on three platforms (T1) | Add `windows-latest` and `macos-latest`, and call `run_tests.py` so the 70 recorded programs are compiled, run, and diffed on every platform the table calls tested |
+| ○ | Run the testcase suite in CI on three platforms (T1) | Add `windows-latest` and `macos-latest`, and call `run_tests.py` so the 70 recorded programs are compiled, run, and diffed on every platform the table calls tested |
 | ○ | Determinism check in CI (T4) | Compile twice, compare bytes |
 | ○ | CI for `ras`, `weld`, and `lamina-web` | None of the three has any today |
 | ○ | `cargo fmt --check` | The current job runs `cargo fmt` and commits, which hides what it should report |
@@ -151,7 +151,7 @@ the kernel. See [where the I/O builtins go](#where-do-the-io-builtins-go).
 
 Header auto-generation stays blocked upstream. cbindgen does not understand
 `#[unsafe(no_mangle)]` under the Rust 2024 edition, so `include/lamina.h` stays
-hand-maintained and the CI drift check is what keeps it honest.
+hand-maintained, and the CI drift check is what stops it going stale.
 
 ### 0.2 A backend you can add a target to
 
@@ -168,14 +168,14 @@ Structure. Adding an architecture should mean writing one module, not editing a 
 | ○ | Archive support in `weld` | `-l` only means something if `.a` archives can be read and their members pulled in on demand, with the usual ordering rules |
 | ○ | Mach-O objects from `ras` | The writer is a stub, so macOS still needs the system assembler. ELF is complete, COFF/PE is x86_64 only |
 | ○ | Relocation parity in `weld` | Even coverage across ELF, Mach-O, and PE instead of the current ELF-first depth, and a PE path with a real import table |
-| ○ | Honest support predicates in `ras` | It advertises macOS and non-x86 Windows object support its writers do not have |
+| ○ | Support predicates in `ras` that match the writers | It advertises macOS and non-x86 Windows object support its writers do not have |
 | ○ | Differential testing (T2, T3) | Assemble with `ras` and with `as`, link with `weld` and with `ld`, compare. The bar is a program that behaves the same way, not one built from identical bytes |
 | ○ | Cross-compilation smoke tests (T6) | Emit assembly for every triple the driver accepts. Unexercised targets are where the panics hide, and the codegen trait makes them cheap to enumerate |
 
 ### 0.3 Depth
 
-0.1 is about being correct and 0.2 is about being extensible. This one is about being
-worth choosing.
+0.1 is about being correct and 0.2 is about being extensible. This one is about giving
+someone a reason to pick Lamina over the alternatives.
 
 | | Item | Detail |
 |---|---|---|
@@ -239,14 +239,14 @@ output, and `run_tests.py` knows how to compile, run, and diff them. CI never ca
 either. Tested currently means somebody tried it by hand once. The Windows bug in 0.1
 survived exactly because of that.
 
-Smaller, but worth fixing: the rustfmt job runs `cargo fmt` and commits the result
+One smaller thing: the rustfmt job runs `cargo fmt` and commits the result
 rather than running `cargo fmt --check` and failing. A formatting job that rewrites the
 branch hides the thing it exists to report.
 
 ### The rule
 
 **A target may be labeled Tested only if a CI job on that operating system compiles and
-runs the golden suite.** No exceptions, and the label comes off if the job goes away.
+runs the recorded programs.** No exceptions, and the label comes off if the job goes away.
 That turns the target table into a report on CI rather than a statement of intent.
 
 ### Tiers, in the order they get added
@@ -257,7 +257,7 @@ cannot.
 | Tier | What it does | What it catches | Milestone |
 |---|---|---|---|
 | T0 | Unit tests across the workspace | Logic errors inside a function | Have it |
-| T1 | Golden suite: compile, run, diff the 70 recorded programs | Miscompilation, ABI mistakes, bad codegen | 0.1 |
+| T1 | Testcase suite: compile, run, diff the 70 recorded programs | Miscompilation, ABI mistakes, bad codegen | 0.1 |
 | T4 | Determinism: compile twice, compare assembly bytes | Hash-ordered emission and other irreproducibility | 0.1 |
 | T2 | Toolchain matrix: the same programs through `as`+`ld`, `clang`+`lld`, `ras`+`weld` | Divergence between our tools and the ones they replace | 0.2 |
 | T3 | Differential against an equivalent C program built by `clang` or `gcc` | Answers that are wrong but self-consistently wrong | 0.2 |
@@ -267,9 +267,9 @@ cannot.
 | T9 | Compile time, runtime, and binary size recorded per commit | Slow regressions nobody notices | 0.3 |
 | T8 | Fuzz the parser and the IR validator | Panics on hostile input | 1.0 |
 
-T5 is worth singling out. It is the cheapest tier here and it catches the most
-embarrassing class of bug, because a pass that changes a program's output is always
-wrong and stays invisible until a user reports it.
+T5 is the one to add early. It is the cheapest tier here and it catches the most
+embarrassing class of bug, since a pass that changes a program's output is always wrong
+and stays invisible until a user reports it.
 
 ### Platforms
 
@@ -285,8 +285,8 @@ wrong and stays invisible until a user reports it.
 The 70 recorded programs cover arithmetic, control flow, calls, memory, composites, and
 a set of regression cases named after the bugs that produced them. That last group is
 the pattern to keep: **every bug fixed gets a testcase named after it, added in the same
-change as the fix.** The suite then grows out of real defects instead of imagination,
-which is why it is worth running at all.
+change as the fix.** The suite then grows out of real defects instead of guesses about
+what might break.
 
 After that, roughly in order of value: programs mixing floating point with calls,
 programs that push the register allocator past spilling, deep recursion, large stack
@@ -320,10 +320,10 @@ the Linux one is a sensible default for anyone else.
 
 ### `ras` replaces `as`, `weld` replaces `ld`
 
-That framing settles a lot of open questions. **A drop-in is measured against the thing
-it replaces.** Where the original has a flag, a behavior, or a diagnostic, the
-replacement matches it instead of inventing something nicer. Where the original declines
-to do something, the replacement declines too.
+That framing answers a lot of open questions. **A drop-in is judged against the thing it
+replaces.** Where the original has a flag, a behavior, or a diagnostic, the replacement
+matches it instead of inventing something nicer. Where the original declines to do
+something, the replacement declines too.
 
 `ras` is already built this way. Its options mirror GAS closely (`-o`, `-I`, `-L`,
 `-g`/`--gdwarf-`, `-K`, `-J`, `-Z`, `-q`, `-Q`, `-k`, `-w`, `-mbss-plt`), so it drops
@@ -347,7 +347,7 @@ additionally need an import library to know which DLL a symbol comes from.
 
 `weld` currently supplies startup objects and an interpreter path itself, hardcoding
 `/lib64/ld-linux-x86-64.so.2` regardless of architecture. Lamina's link step leans on
-that, passing `-lc` and deliberately passing no CRT objects, with a test asserting their
+that, passing `-lc` and passing no CRT objects on purpose, with a test asserting their
 absence. For a tool whose job is to be a drop-in, that is backwards. The correction:
 
 - `weld` links what it is given. No implicit CRT objects, no implicit default libraries,
@@ -373,87 +373,19 @@ change unblocks the Windows fix, WebAssembly, and Artery together.
 
 ---
 
-## Artery as a target
+## Artery
 
-[Artery](https://github.com/SkuldNorniern) is a from-scratch Rust kernel being built
-alongside Lamina. Its architecture treats Lamina as a backend and an LLVM alternative:
-an external, versioned dependency the OS is never required to use. That cuts both ways.
-Artery is the most demanding freestanding target Lamina has, and the best test of
-whether the backend works outside a hosted environment.
+Artery is a from-scratch Rust kernel built alongside Lamina, and the reason
+[0.4](#04-freestanding-targets) exists. Supporting it means compiling for an
+environment with no libc, no startup objects, and no host underneath.
 
-### Status
-
-`TargetOperatingSystem::Artery` exists behind the `nightly` feature. The driver parses
-`artery` as an OS name and prints it back. That is the whole integration. No code
-generation, no object emission, no linking path. Everything below is planned.
-
-### What the target demands
-
-Artery builds for x86_64 and aarch64 under constraints a hosted backend never faces.
-
-| Constraint | What it means for codegen |
-|---|---|
-| Freestanding | No libc, no CRT startup objects, no dynamic loader. The entry point is whatever the linker script says |
-| Soft float | x86_64 with MMX, SSE, and AVX off; AArch64 with NEON off and strict alignment on. Correct code without touching the vector units |
-| No red zone | Interrupt handling makes it unusable, so nothing may be allocated below the stack pointer |
-| Abort on panic | No unwinding, so no unwind tables are needed and none should be required |
-| Script-driven layout | Section placement comes from a linker script, not from defaults |
-
-### Binary format
-
-Artery loads a container format of its own rather than parsing ELF in the kernel. An ELF
-parser on the untrusted-input path in ring 0 is a security cost the project declined to
-pay. Compatibility is handled by a converter instead: a packing tool turns an ELF file
-into the container.
-
-**So Lamina does not need to emit that container.** A correct freestanding ELF is
-enough. Two things follow for code generation. A writable-and-executable segment is
-unrepresentable in the target format, so nothing Lamina emits may require one. And the
-capability requests a program declares are added by the packer, not by the compiler.
-
-### System calls
-
-Artery's syscall surface is defined by its ABI crate. A Lamina-compiled program should
-reach it by declaring and calling those entry points, not by having the backend emit
-syscall instructions for a hardcoded convention. This is the same underlying fix as the
-Windows bug in 0.1, since both are the fallback arm of an I/O intrinsic assuming Linux,
-and both depend on
-[external function declarations](https://github.com/SkuldNorniern/lamina/issues/7).
-Getting it right once serves both.
-
-### Work items
-
-| ID | Item | Depends on |
-|---|---|---|
-| A1 | Wire `x86_64_artery` and `aarch64_artery` through target parsing, codegen support tables, and ELF object selection | 0.2 codegen trait |
-| A2 | Soft-float code generation and ABI on both architectures | 0.4 |
-| A3 | Red-zone-free and strict-alignment code generation | 0.4 |
-| A4 | Freestanding link: `-T` and `-static` in `weld`, a driver profile adding no CRT and no interpreter, no writable-executable segments | 0.2 parity work, 0.4 |
-| A5 | Syscalls through extern declarations against the Artery ABI | [#7](https://github.com/SkuldNorniern/lamina/issues/7) |
-| A6 | A packing step in the driver, so building for an Artery target yields a loadable container | A1–A4 |
-
-### Acceptance
-
-The target is done when a program compiled by Lamina, packed into the container format,
-loads and runs on an Artery kernel booted under QEMU. Not when it builds, and not when a
-test passes. A green build of an artifact that never executes measures the parts and not
-the whole.
-
-### Further out
-
-Artery's compiler plan reaches past one triple: a C subset frontend on Lamina, an Oxygen
-frontend using the JIT, a frontend SDK with a stable IR builder and a diagnostics API,
-and eventually building user-space tools with Lamina and comparing the output against
-Clang and GCC. Those are Artery-side milestones. What they need from Lamina is the stable
-IR construction API, diagnostics transport, source-location metadata, and
-debug-information interfaces described in 0.3 and 1.0.
-
----
+The constraints it imposes, the binary format, how system calls are reached, and the
+work items to get there are on their own page: **[Artery target](Artery-target)**.
 
 ## Non-goals
 
-- Replacing LLVM for every workload. Lamina is a backend with a deliberately small
-  surface.
+- Replacing LLVM for every workload. Lamina is a backend with a small surface, and it
+  stays that way on purpose.
 - Exposing Rust struct layouts or MIR internals through the C ABI.
 - Making the JIT a plugin mechanism. It exists for language implementations such as
   dynamic languages and bytecode VMs, not as an extension ABI.

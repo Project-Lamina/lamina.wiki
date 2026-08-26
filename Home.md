@@ -21,6 +21,7 @@ The toolchain is four repositories:
 | [Architecture](Architecture) | How a program travels from IR text to an executable, which crate owns each step, and a glossary |
 | [Releases](Releases) | Versioning, the two release channels, and what the `nightly` feature actually gates |
 | [Ecosystem](Ecosystem) | Projects built on Lamina, and what writing a frontend involves |
+| [Artery target](Artery-target) | Supporting the Artery kernel: what a freestanding target demands, and the work to get there |
 
 For using it:
 
