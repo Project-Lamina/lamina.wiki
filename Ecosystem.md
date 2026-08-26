@@ -2,9 +2,8 @@
 
 Projects that consume Lamina, and what building on it currently looks like.
 
-Lamina is a backend, so the interesting question is what sits on top. Right now the
-answer is three things at very different stages, and being honest about which is which
-matters more than making the list look long.
+Lamina is a backend, so what sits on top matters. Right now that is three projects at
+very different stages. Saying which is which is more use than a longer list would be.
 
 ## Artery
 
@@ -25,20 +24,6 @@ user-space tools with Lamina and comparing the output against Clang and GCC.
 See [Artery as a target](Roadmap#artery-as-a-target) for the work items and what
 acceptance looks like.
 
-## laminax
-
-A tensor and kernel acceleration layer built on top of Lamina, aimed at being a generic
-compute layer in the BLAS or OpenCL mould rather than a tensor-only library. It defines
-its own compute IR with a graph level and a kernel level, and lowers that either to
-generated kernels or to vendor library calls.
-
-Lamina's role there is the CPU path: laminax lowers its kernel IR to Lamina IR and
-compiles it ahead of time. GPU backends go elsewhere. It is a useful data point because
-it exercises `IRBuilder` as a real API consumer rather than as a demo, and because it is
-the one project driving Lamina from generated code rather than hand-written IR.
-
-It is a separate repository with its own roadmap, not part of the Lamina toolchain.
-
 ## brainfuck-lamina
 
 A Brainfuck frontend, published as `bfina`. Source to AST to Lamina IR through
@@ -48,8 +33,8 @@ of the shape a frontend takes.
 Treat it as a demonstration rather than a finished compiler. The implementation
 simulates the tape at compile time and executes loop bodies a fixed number of times,
 which is not general Brainfuck semantics, and its test claims have not been reconciled
-across the notes in the repository. It has been genuinely useful as a bug-finder for
-typed GEP and pointer handling.
+across the notes in the repository. It has still found real bugs in typed GEP and
+pointer handling.
 
 ## Building a frontend on Lamina
 
@@ -71,7 +56,7 @@ external function, so calling into libc or any other library is awkward. That is
 information is not there either, so anything built on Lamina is currently hard to debug
 at source level. That one is [0.3](Roadmap#03-depth).
 
-Neither is a reason not to start. Both are reasons to know what you are signing up for.
+Neither is a reason not to start. Both are things to know before you do.
 
 ## Adding to this page
 

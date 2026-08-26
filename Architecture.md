@@ -44,7 +44,7 @@ encodes LUMIR straight to bytes in executable memory, which is what `--jit` and 
 | `ras` | Assembler. Assembly text to object file, and the encoder the JIT uses |
 | `weld` | Linker. Objects to executable |
 
-### One thing that trips people up
+### A split that is easy to miss
 
 Code generation lives in two places, and the split is not obvious from the names.
 `lamina-codegen` holds the *shared* pieces: ABI rules, frame layout, register
@@ -61,7 +61,7 @@ never has to think about machine details.
 
 LUMIR is what the optimizer and the backends work on. It is assembly-shaped: virtual
 registers, machine types, explicit memory operands. Most optimization passes are easier
-to write here precisely because the representation is closer to what will actually run.
+to write here because the representation is closer to what will actually run.
 
 The split costs a lowering step. It buys a frontend-facing layer that stays stable while
 backends change underneath it, which is the whole proposition of using Lamina as a
