@@ -17,7 +17,7 @@ why they are ordered the way they are. For how the pieces fit together see
 2. [Milestones](#milestones) — [0.1](#01-correct-on-the-targets-we-claim) · [0.2](#02-a-backend-you-can-add-a-target-to) · [0.3](#03-depth) · [0.4](#04-freestanding-targets) · [1.0](#10-stable-ir-and-abi)
 3. [Testing and CI](#testing-and-ci)
 4. [Design decisions](#design-decisions)
-5. [Artery as a target](#artery-as-a-target)
+5. [Artery](#artery)
 6. [Non-goals](#non-goals)
 
 ---
@@ -57,7 +57,7 @@ On x86_64, the same input produces byte-identical assembly across runs.
 | `wasm32_unknown`, `wasm64_unknown` | Experimental | Text output only |
 | `arx64_unknown` | Experimental | Bare metal. Integer scalar subset, no floats |
 | `powerpc64_*` | Experimental | An emitter exists. Untested, and missing from the host list |
-| `*_artery` | Planned | The OS name parses. Nothing else. See [Artery](#artery-as-a-target) |
+| `*_artery` | Planned | The OS name parses. Nothing else. See [Artery target](Artery-target) |
 | `arm32_*`, `riscv128_*`, `lisa_*` | Not implemented | Names parse, no emitter |
 
 The driver accepts more identifiers than this table lists. Recognition is not support:
@@ -192,7 +192,7 @@ someone a reason to pick Lamina over the alternatives.
 Compiling for an environment the backend does not already assume. No libc, no C runtime
 startup objects, no host to fall back on. Today "freestanding" is approximated by
 `*_unknown`, which is a gap in the vocabulary rather than a supported mode.
-[Artery](#artery-as-a-target) is the driving case.
+[Artery](Artery-target) is the driving case.
 
 | | Item | Detail |
 |---|---|---|

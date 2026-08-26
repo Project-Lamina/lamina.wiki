@@ -21,7 +21,7 @@ Artery's own compiler plan reaches past being a target: a C subset frontend on L
 frontend SDK with a stable IR builder and a diagnostics API, and eventually building
 user-space tools with Lamina and comparing the output against Clang and GCC.
 
-See [Artery as a target](Roadmap#artery-as-a-target) for the work items and what
+See [Artery target](Artery-target) for the work items and what
 acceptance looks like.
 
 ## brainfuck-lamina
