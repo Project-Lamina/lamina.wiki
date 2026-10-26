@@ -4,6 +4,21 @@ Lamina is a compiler backend for a compact, statically typed SSA IR. It lowers t
 to a machine-level IR, optimizes it, and writes native assembly directly. No LLVM, no
 Cranelift.
 
+```lamina
+fn @main() -> i64 {
+  entry:
+    %a = add.i8 10, 20
+    %result = zext.i8.i64 %a
+    print %result
+    ret.i64 0
+}
+```
+
+```sh
+lamina test_minimal.lamina -o test_minimal
+./test_minimal   # prints 30
+```
+
 The toolchain is four repositories:
 
 | Repository | Crate | Role |
