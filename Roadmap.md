@@ -27,7 +27,7 @@ why they are ordered the way they are. For how the pieces fit together see
 | Component | Version | Role |
 |---|---|---|
 | [lamina](https://github.com/SkuldNorniern/lamina) | 0.0.10 | IR, MIR, optimizer, code generation, compiler driver |
-| [ras](https://github.com/Project-Lamina/ras) | 0.1.2 | Assembler. An alternative to `as`/GAS |
+| [ras](https://github.com/Project-Lamina/ras) | 0.1.3 | Assembler. An alternative to `as`/GAS |
 | [weld](https://github.com/Project-Lamina/weld) | 0.1.1 | Linker. An alternative to `ld`, `lld`, `mold` |
 | [lamina-c](https://github.com/SkuldNorniern/lamina) | ABI 0.1.0 | C bindings, versioned separately from the crate |
 | [lamina-web](https://github.com/Project-Lamina/lamina-web) | — | Website and documentation |
@@ -35,8 +35,13 @@ why they are ordered the way they are. For how the pieces fit together see
 ### What works
 
 A typed SSA IR with a text form and an `IRBuilder` for constructing modules from Rust.
-A separate machine-level IR, which keeps target concerns out of the layer frontends
-see. An optimization pipeline from `-O0` to `-O3` covering control flow, constant
+Integers of four widths in both signednesses, `f32` and `f64` with conversions in every
+direction between them and the integers, pointers, arrays, structs and tuples, globals
+that can start from a string or an element list, `switch`, the memory intrinsics,
+function addresses and calls through them, and `@extern` declarations for functions the
+module does not define. A separate machine-level IR, which keeps target concerns out of
+the layer frontends see. An optimization pipeline from `-O0` to `-O3` covering control
+flow, constant
 folding and propagation, copy propagation, CSE, dead code, peephole, addressing,
 memory, strength reduction, tail calls, loop work, and inlining. Assembly emitters for
 x86_64, AArch64, RISC-V 32/64, WebAssembly 32/64, PowerPC64, and a small ARX64 subset.
@@ -53,10 +58,11 @@ On x86_64, the same input produces byte-identical assembly across runs.
 | `x86_64_windows` | Tested | Has an open correctness bug. See [0.1](#01-correct-on-the-targets-we-claim) |
 | `aarch64_macos` | Partial | Apple Silicon. Keep production use conservative |
 | `aarch64_linux`, `aarch64_windows` | Experimental | Assembly works. Direct binary emission is unimplemented |
-| `riscv32_unknown`, `riscv64_unknown` | Experimental | Output is not yet valid RV64G |
+| `riscv64_unknown` | Experimental | Assembles under clang, and the argument registers match it. Not executed anywhere |
+| `riscv32_unknown` | Experimental | RV32 rejects anything needing 64-bit registers |
 | `wasm32_unknown`, `wasm64_unknown` | Experimental | Text output only |
 | `arx64_unknown` | Experimental | Bare metal. Integer scalar subset, no floats |
-| `powerpc64_*` | Experimental | An emitter exists. Untested, and missing from the host list |
+| `powerpc64_*` | Experimental | Assembles under clang for ELFv2. Not executed anywhere |
 | `*_artery` | Planned | The OS name parses. Nothing else. See [Artery target](Artery-target) |
 | `arm32_*`, `riscv128_*`, `lisa_*` | Not implemented | Names parse, no emitter |
 
@@ -94,18 +100,16 @@ gap and makes the self-built toolchain the default path.
 
 | | Item | Detail |
 |---|---|---|
-| ○ | Fix Windows output | Three separate defects, below |
-| ○ | Valid RV64G from the RISC-V backend | Register use ignores the ABI's caller/callee split, `x30` and `x31` are taken as scratch, and division and the call sequence are wrong. The emitter should also state which extensions it assumes. [#21](https://github.com/SkuldNorniern/lamina/issues/21) |
+| ◐ | Fix Windows output | Three separate defects, below. The first is fixed |
+| ◐ | Valid RV64G from the RISC-V backend | Every recorded program now assembles under `clang --target=riscv64 -march=rv64g`, and the argument registers match what clang picks for the same signature. What is left is execution: nothing has run an RV64 binary, so the ABI is checked at the call boundary only. [#21](https://github.com/SkuldNorniern/lamina/issues/21) |
 | ○ | Deterministic output on every backend | Fixed on x86_64 by ordering register sets. The others need the same audit, because hash-ordered emission is invisible to a test that only compares program output |
 
 The Windows bug ([#20](https://github.com/SkuldNorniern/lamina/issues/20)) is one
 symptom with three causes, and all three need fixing:
 
-1. **`writebyte` emits a Linux syscall.** In `src/mir_codegen/x86_64/mod.rs`, `print`
-   is handled per OS correctly, and the Windows arm calls `printf` with proper shadow
-   space. But `writebyte` has only a macOS arm and a fallback, and the fallback emits
-   `movq $1, %rax; syscall` with Linux numbers. Windows, every BSD, Redox, and later
-   Artery all land there.
+1. ~~**`writebyte` emits a Linux syscall.**~~ Fixed: the Windows arm routes the byte
+   through `putchar`, and `write`, `read` and `writeptr` have Windows arms of their
+   own. Every BSD, Redox and later Artery still land on the Linux fallback.
 2. **The PE emitter imports everything from `kernel32.dll`.** In
    `weld/src/emit/pe.rs`, every undefined symbol goes into the kernel32 import
    directory. `printf` lives in the C runtime, so the loader cannot resolve it and the
@@ -118,7 +122,8 @@ symptom with three causes, and all three need fixing:
 
 | | Item | Detail |
 |---|---|---|
-| ○ | External function declarations | A way to declare a function the module does not define, with its ABI and attributes, along the lines of `@Extern(C)` on a signature-only declaration. [#7](https://github.com/SkuldNorniern/lamina/issues/7) |
+| ◐ | Aggregates across a function boundary | x86_64 passes an integer aggregate of any size and returns one, in registers up to 16 bytes and through memory or the hidden pointer above that, checked against clang in both directions. aarch64 passes by reference above 16 bytes but cannot yet return that size. riscv, ppc64, wasm and the gpu backends reject an aggregate parameter by name rather than guess an ABI. Float and mixed aggregates are not classified anywhere |
+| ◐ | External function declarations | Done in the text IR: `@extern` on a signature with no body declares a function the module does not define, and calls to it go through the platform ABI. What is left is saying which ABI, and the attributes that go with it. [#7](https://github.com/SkuldNorniern/lamina/issues/7) |
 
 This one unblocks more of the rest than anything else here. It lets the I/O builtins
 stop being per-backend intrinsics with a Linux-shaped fallback, it is what WebAssembly
@@ -137,7 +142,7 @@ the kernel. See [where the I/O builtins go](#where-do-the-io-builtins-go).
 
 | | Item | Detail |
 |---|---|---|
-| ○ | Run the testcase suite in CI on three platforms (T1) | Add `windows-latest` and `macos-latest`, and call `run_tests.py` so the 70 recorded programs are compiled, run, and diffed on every platform the table calls tested |
+| ● | Run the testcase suite in CI on three platforms (T1) | The `testcases` workflow compiles, runs and diffs the recorded programs on Linux, Windows and macOS. Linux blocks; the other two report |
 | ○ | Determinism check in CI (T4) | Compile twice, compare bytes |
 | ○ | CI for `ras`, `weld`, and `lamina-web` | None of the three has any today |
 | ○ | `cargo fmt --check` | The current job runs `cargo fmt` and commits, which hides what it should report |
@@ -230,14 +235,18 @@ CI at all.
 
 Two gaps matter more than the rest.
 
-**The tests that would catch a miscompilation never run.** `cargo test` covers the unit
-tests and stops there. `testcases/` holds 70 Lamina programs with recorded expected
-output, and `run_tests.py` knows how to compile, run, and diff them. CI never calls it.
+**Most of what catches a miscompilation still runs by hand.** `cargo test` covers the unit
+tests and stops there. `testcases/` holds 102 Lamina programs with recorded expected
+output, and `run_tests.py` compiles, runs and diffs them. A `testcases` workflow now
+calls it on Linux, Windows and macOS; only the Linux leg blocks, because the Win64 ABI
+and the AArch64 backend are known to be behind and the point is to watch the number
+move rather than hide it.
 
-**Nothing runs on Windows or macOS.** The target table calls `x86_64_windows` tested and
-`aarch64_macos` partially tested, but no job has ever executed a Lamina program on
-either. Tested currently means somebody tried it by hand once. The Windows bug in 0.1
-survived exactly because of that.
+**What still only runs by hand.** The differential fuzzers that compare generated
+programs against `clang`, the cross-backend assemble sweep, and the allocator and
+optimization-level matrices all live outside CI. They are what found most of the
+miscompilations fixed so far, so they belong in T3 and T5 rather than in a shell
+history.
 
 One smaller thing: the rustfmt job runs `cargo fmt` and commits the result
 rather than running `cargo fmt --check` and failing. A formatting job that rewrites the
@@ -257,7 +266,7 @@ cannot.
 | Tier | What it does | What it catches | Milestone |
 |---|---|---|---|
 | T0 | Unit tests across the workspace | Logic errors inside a function | Have it |
-| T1 | Testcase suite: compile, run, diff the 70 recorded programs | Miscompilation, ABI mistakes, bad codegen | 0.1 |
+| T1 | Testcase suite: compile, run, diff the 102 recorded programs | Miscompilation, ABI mistakes, bad codegen | 0.1 |
 | T4 | Determinism: compile twice, compare assembly bytes | Hash-ordered emission and other irreproducibility | 0.1 |
 | T2 | Toolchain matrix: the same programs through `as`+`ld`, `clang`+`lld`, `ras`+`weld` | Divergence between our tools and the ones they replace | 0.2 |
 | T3 | Differential against an equivalent C program built by `clang` or `gcc` | Answers that are wrong but self-consistently wrong | 0.2 |
@@ -282,7 +291,7 @@ and stays invisible until a user reports it.
 
 ### Growing the suite
 
-The 70 recorded programs cover arithmetic, control flow, calls, memory, composites, and
+The 102 recorded programs cover arithmetic, control flow, calls, memory, composites, and
 a set of regression cases named after the bugs that produced them. That last group is
 the pattern to keep: **every bug fixed gets a testcase named after it, added in the same
 change as the fix.** The suite then grows out of real defects instead of guesses about
