@@ -108,7 +108,7 @@ The Windows bug ([#20](https://github.com/SkuldNorniern/lamina/issues/20)) is on
 symptom with three causes, and all three need fixing:
 
 1. ~~**`writebyte` emits a Linux syscall.**~~ Fixed: the Windows arm routes the byte
-   through `putchar`, and `write`, `read` and `writeptr` have Windows arms of their
+   through `putchar`, and `write` and `read` have Windows arms of their
    own. Every BSD, Redox and later Artery still land on the Linux fallback.
 2. **The PE emitter imports everything from `kernel32.dll`.** In
    `weld/src/emit/pe.rs`, every undefined symbol goes into the kernel32 import
