@@ -1,6 +1,6 @@
 # Roadmap
 
-Lamina is a compiler backend for a small, statically typed SSA IR. It lowers that IR to
+Lamina is a compiler backend for a small, statically typed IR. It lowers that IR to
 a machine-level IR, optimizes it, and writes native assembly, with no LLVM and no
 Cranelift underneath. `ras` assembles the result and `weld` links it, so the toolchain
 can build a program end to end on its own.
@@ -34,7 +34,7 @@ why they are ordered the way they are. For how the pieces fit together see
 
 ### What works
 
-A typed SSA IR with a text form and an `IRBuilder` for constructing modules from Rust.
+A typed IR with a text form and an `IRBuilder` for constructing modules from Rust.
 Integers of four widths in both signednesses, `f32` and `f64` with conversions in every
 direction between them and the integers, pointers, arrays, structs and tuples, globals
 that can start from a string or an element list, `switch`, the memory intrinsics,

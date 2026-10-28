@@ -45,7 +45,7 @@ The path all three take is the same:
    easier to debug.
 3. Hand the module to Lamina for optimization and code generation.
 
-`IRBuilder` covers modules, functions, basic blocks, instructions in SSA form, types,
+`IRBuilder` covers modules, functions, basic blocks, instructions, types,
 memory, and control flow. From C, the same surface is available through the
 [C bindings](https://lamina.sh/docs/c-bindings) with opaque handles and explicit
 ownership.

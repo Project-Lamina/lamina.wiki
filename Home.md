@@ -1,6 +1,6 @@
 # Lamina
 
-Lamina is a compiler backend for a compact, statically typed SSA IR. It lowers that IR
+Lamina is a compiler backend for a compact, statically typed IR. It lowers that IR
 to a machine-level IR, optimizes it, and writes native assembly directly. No LLVM, no
 Cranelift.
 

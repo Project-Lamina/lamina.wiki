@@ -9,7 +9,7 @@ each step.
   program.lamina          IR text
         │
         ▼  parser
-   Lamina IR              typed SSA, block-based, target independent
+   Lamina IR              typed, block-based, target independent
         │
         ▼  lowering
       LUMIR               machine IR: registers, machine types, still target independent
@@ -55,7 +55,7 @@ trait in [0.2](Roadmap#02-a-backend-you-can-add-a-target-to) is meant to solve.
 
 ## Why two IRs
 
-Lamina IR is what a frontend targets. It is typed, in SSA form, and knows nothing about
+Lamina IR is what a frontend targets. It is typed and block-based, and knows nothing about
 registers or calling conventions. Keeping it target independent means a frontend author
 never has to think about machine details.
 
@@ -69,15 +69,15 @@ backend at all.
 
 ## Glossary
 
-**Lamina IR** — the typed SSA intermediate representation a frontend produces, in text
+**Lamina IR** — the typed intermediate representation a frontend produces, in text
 form or through `IRBuilder`.
 
 **LUMIR** — Lamina Unified Machine Intermediate Representation, the machine-level IR
 produced from Lamina IR. The `lamina-mir` crate defines it. Usually just called MIR in
 conversation and in the source.
 
-**SSA** — static single assignment. Every value is assigned exactly once, so a use has
-exactly one definition. Control-flow joins use phi nodes.
+**Phi** — an optional instruction that merges values from incoming edges at a block
+join. A name can also be reassigned on each path instead.
 
 **Transform** — one optimization pass over LUMIR. Fifteen or so exist, gated by
 optimization level.
