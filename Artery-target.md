@@ -22,7 +22,7 @@ Artery builds for x86_64 and aarch64, under constraints a hosted backend never m
 | Constraint | What it means for code generation |
 |---|---|
 | Freestanding | No libc, no CRT startup objects, no dynamic loader. The entry point is whatever the linker script names |
-| Soft float | x86_64 with MMX, SSE, and AVX off; aarch64 with NEON off and strict alignment on. Correct code without touching the vector units |
+| Soft float | x86_64 with SSE and AVX off; aarch64 with NEON off and strict alignment on. Correct code without touching the vector units |
 | No red zone | Interrupt handling makes it unusable, so nothing may sit below the stack pointer |
 | Abort on panic | No unwinding, so no unwind tables are needed and none should be required |
 | Script-driven layout | Section placement comes from a linker script, not from linker defaults |

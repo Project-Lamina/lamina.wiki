@@ -40,7 +40,7 @@ encodes LUMIR straight to bytes in executable memory, which is what `--jit` and 
 | `lamina-mir` | LUMIR type definitions: modules, functions, instructions, registers, machine types |
 | `lamina-codegen` | Shared codegen machinery: ABI, stack frames, register allocation, and the target-support tables |
 | `lamina-platform` | Target vocabulary and host detection. Split out to avoid a dependency cycle with `ras` |
-| `lamina-c` | The C API. Opaque handles, explicit ownership, its own ABI version |
+| `lamina-c` | The C API. Opaque handles, explicit ownership. Reports its own version through `lia_version()` |
 | `ras` | Assembler. Assembly text to object file, and the encoder the JIT uses |
 | `weld` | Linker. Objects to executable |
 
@@ -76,22 +76,26 @@ form or through `IRBuilder`.
 produced from Lamina IR. The `lamina-mir` crate defines it. Usually just called MIR in
 conversation and in the source.
 
-**Phi** — an optional instruction that merges values from incoming edges at a block
-join. A name can also be reassigned on each path instead.
-
-**Transform** — one optimization pass over LUMIR. Fifteen or so exist, gated by
-optimization level.
+**Transform** — one optimization pass over LUMIR. The set that runs depends on the
+`-O` level.
 
 **Backend** — the per-architecture emitter that turns LUMIR into assembly text.
 
-**Target triple** — architecture plus operating system, written `x86_64_linux` and so
-on. The driver recognizes more of them than it can actually compile for. See
+**Target name** — architecture plus operating system, written `x86_64_linux` and so
+on, with an optional sub-architecture in place of the bare architecture: `rv64gc`,
+`armv7a-neon`, `aarch64v8.2`, `ppc64le-power9`. The parser recognizes more names than
+the driver accepts, and the driver accepts more than any one backend finishes. See
 [the target table](Roadmap#status).
+
+**Host detection** — working out the target of the machine the compiler is running on.
+It fails with a message naming the architecture or operating system when there is no
+backend for it, rather than guessing one. There is no unknown-architecture fallback.
 
 **AOT** — ahead of time. The normal compile-to-executable path.
 
-**JIT** — compiling into executable memory and calling it in the same process. Requires
-the `nightly` feature. See [Releases](Releases).
+**JIT** — compiling into executable memory and calling it in the same process. `--jit`
+runs in a default build; the C bindings' JIT extension is the part behind `nightly`.
+See [Releases](Releases).
 
 **ABI** — the calling convention plus layout rules for a target. Which registers carry
 arguments, who saves what, how a struct is passed.

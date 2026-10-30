@@ -4,20 +4,41 @@ Lamina is a compiler backend for a compact, statically typed IR. It lowers that 
 to a machine-level IR, optimizes it, and writes native assembly directly. No LLVM, no
 Cranelift.
 
+The language and the CLI can still change before 1.0. Not every target is usable.
+[Roadmap](Roadmap#status) lists what works and what does not, and
+[Releases](Releases) says what the version numbers mean.
+
 ```lamina
 fn @main() -> i64 {
   entry:
     %a = add.i8 10, 20
-    %result = zext.i8.i64 %a
-    print %result
+    %result = extend.i8.i64 %a
+    %tens = div.i64 %result, 10
+    %ones = rem.i64 %result, 10
+    %t = add.i64 %tens, 48
+    %o = add.i64 %ones, 48
+    %w1 = writebyte %t
+    %w2 = writebyte %o
+    %nl = writebyte 10
     ret.i64 0
 }
 ```
 
 ```sh
 lamina test_minimal.lamina -o test_minimal
-./test_minimal   # prints 30
+./test_minimal
 ```
+
+Output:
+
+```text
+30
+```
+
+`writebyte` writes one byte to standard output. The program splits 30 into two
+ASCII digits by hand, because there is no print instruction. `extend` replaces the
+old `zext` and `sext`. Its source type decides the extension: a signed source
+sign-extends, an unsigned or bool source zero-extends.
 
 The toolchain is four repositories:
 
@@ -32,7 +53,7 @@ The toolchain is four repositories:
 
 | Page | What it covers |
 |---|---|
-| **[Roadmap](Roadmap)** | Where the project is, what each milestone has to prove, and how the Artery kernel target fits in |
+| **[Roadmap](Roadmap)** | Which targets work, what each milestone has to prove, and what is still open |
 | [Architecture](Architecture) | How a program travels from IR text to an executable, which crate owns each step, and a glossary |
 | [Releases](Releases) | Versioning, the two release channels, and what the `nightly` feature actually gates |
 | [Ecosystem](Ecosystem) | Projects built on Lamina, and what writing a frontend involves |

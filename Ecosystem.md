@@ -15,7 +15,8 @@ instead.
 
 For Lamina it is the most demanding target on the horizon. Freestanding, soft float, no
 red zone, no unwinding, script-driven layout, and a container binary format reached
-through an ELF converter. None of it is wired up yet beyond the OS name parsing.
+through an ELF converter. In a default build the `artery` OS name is not accepted at
+all. It is recognized only with the `nightly` feature. Nothing else is wired up.
 
 Artery's own compiler plan reaches past being a target: a C subset frontend on Lamina, a
 frontend SDK with a stable IR builder and a diagnostics API, and eventually building
@@ -50,13 +51,53 @@ memory, and control flow. From C, the same surface is available through the
 [C bindings](https://lamina.sh/docs/c-bindings) with opaque handles and explicit
 ownership.
 
-What is missing today, and what a frontend author will hit first: no way to declare an
-external function, so calling into libc or any other library is awkward. That is
-[the first language item in 0.1](Roadmap#01-correct-on-the-targets-we-claim). Debug
-information is not there either, so anything built on Lamina is currently hard to debug
-at source level. That one is [0.3](Roadmap#03-depth).
+Calling into C is supported. A function the module does not define is declared with
+`@extern`, and calls to it use the platform ABI:
 
-Neither is a reason not to start. Both are things to know before you do.
+```lamina
+@extern
+fn @puts(ptr %s) -> i32
+
+global $msg: [6 x i8] = "hello"
+
+fn @main() -> i64 {
+  entry:
+    %p = getelem.i8 $msg, 0
+    %r = call @puts(%p)
+    ret.i64 0
+}
+```
+
+```text
+$ lamina hello.lamina -o hello && ./hello
+hello
+```
+
+Debug information is partly there. `-g` makes `ras` write a line table into the
+object file, and that table is correct. With the default `weld` link, the linked
+executable does not keep it, so a debugger sees no source lines. Linking through GNU
+ld with `-c gnu` keeps the line table:
+
+```text
+$ readelf --debug-dump=decodedline hello_gnu
+hello_extern.lamina                        8            0x40108c               x
+hello_extern.lamina                        9            0x40108f               x
+hello_extern.lamina                       10            0x40109d               x
+```
+
+Only line tables are emitted. There is no variable or type information yet. Fixing the
+`weld` path is open work under [0.3](Roadmap#03-depth).
+
+Other gaps a frontend author will meet:
+
+- 128-bit globals are rejected: `global not yet supported: @big is a 128-bit integer`.
+- Aggregates passed or returned by value depend on the target. x86_64 handles them
+  against the C ABI. Other backends reject some cases by name. See
+  [0.1](Roadmap#01-correct-on-the-targets-we-claim).
+- 64-bit integers do not work on every 32-bit target. i686 rejects an `i64` return,
+  wasm32 rejects `i64` parameters and returns, and riscv32 rejects 64-bit division.
+
+Neither is a reason not to start. Know them before you do.
 
 ## Adding to this page
 
