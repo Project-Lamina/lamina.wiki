@@ -27,7 +27,9 @@ Rust API, or the CLI. [1.0](Roadmap#10-stable-ir-and-abi) is the point where tha
 being true. It sits far out on purpose: the promise means nothing until every tested
 target has an end-to-end path and a correctness suite behind it.
 
-Minimum supported Rust is 1.88, on edition 2024.
+The minimum supported Rust version is the one named by `rust-version` in the
+repository's `Cargo.toml`, on edition 2024. It is not repeated here, because a number
+written down here goes stale.
 
 ## Release channels
 
@@ -58,7 +60,7 @@ What is behind the gate:
 | Area | What is behind the gate |
 |---|---|
 | Targets | `arx64`, `riscv128` and `lisa` as architectures, and `artery` as an operating system. In a default build each is `Unknown architecture` or `Unknown operating system`, and an `rv128` ISA string is `no backend for that RISC-V width`. `arx64` is an experimental architecture of this project's own, with no silicon and no assembler behind it |
-| Auto-vectorization | The pass that finds vectorizable loops. x86_64 only, `-O3` only |
+| Auto-vectorization | The pass that finds vectorizable loops. x86_64 only, `--opt-level 3` only |
 | Host SIMD detection | The runtime capability query: which vector extensions the machine running the compiler has |
 | Module annotations | `@pic` and `@pie`, in the parser and the builder |
 | JIT | Parts of the runtime compilation path, and the C bindings' JIT extension |
@@ -100,9 +102,10 @@ rebuilds the C examples yet, so the headers and the exports can drift apart. See
 ## What "tested" means on a release
 
 A target being listed does not mean a release was verified on it. The testcase suite is
-run on Linux, Windows and macOS, and those are the hosts whose output is executed and
-checked natively. s390x is executed too, under QEMU user-mode emulation against its
+run on Linux, which is the development host and the only one whose output is executed
+and checked natively. s390x is executed too, under QEMU user-mode emulation against its
 cross C library, which is a real run of the generated code and not a run on z hardware.
-Every other entry in the [target table](Roadmap#status) is compiled, or compiled and
-assembled, and not run.
+Windows and macOS artifacts are built cross from Linux and are **not executed**: neither
+can be run here. Every other entry in the [target table](Roadmap#status) is compiled, or
+compiled and assembled, and not run.
 Closing that is the open part of [0.1](Roadmap#testing).

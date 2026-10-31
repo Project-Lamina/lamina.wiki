@@ -106,9 +106,18 @@ overflow of a pair as a whole.
 **A10.** `.ovf` is implemented on **x86_64 and s390x**. Every other backend refuses the
 module. This is a conformance level, not a semantic variation: a program using `.ovf`
 does not compile elsewhere rather than computing a different answer. Verified by
-compilation on twelve targets. The refusal message is stale and says `it is x86_64 only`
-even on the backends that refuse it while s390x does not; read the list here, not the
-message. Pinned by `checked_arithmetic.lamina`.
+compilation on twelve targets. The refusal names the backend doing the refusing and the
+backends that implement it, so it agrees with this list:
+
+```
+checked arithmetic ('<op>.ovf') is not supported by the AArch64 backend;
+it is implemented for x86_64 and s390x
+```
+
+On a 32-bit target the refusal comes earlier, from the lowering, and cites A9's
+register-pair rule instead: `add.ovf.i64 on a 32-bit target: the value is held in a
+register pair and no backend reports the overflow of the pair as a whole`. Pinned by
+`checked_arithmetic.lamina`.
 
 ### Shifts
 
@@ -199,16 +208,23 @@ program exits with signal 8 on x86_64 and signal 4 under qemu-s390x. **A program
 not depend on which signal it gets.** The guarantee is that execution stops there.
 
 **T6.** A division by zero the compiler can see is **not** a compile error. `div.i64
-10, 0` compiles and traps at run time, at `-O0` and at `-O2`. Constant folding declines
-to fold any trapping case rather than removing it, and dead-code elimination keeps an
-instruction that may trap. This is the opposite choice from A13, and deliberately so: a
+10, 0` compiles and traps at run time, at `--opt-level 0` and at `--opt-level 2`.
+Constant folding declines to fold any trapping case rather than removing it, and
+dead-code elimination keeps an instruction that may trap. This is the opposite choice from A13, and deliberately so: a
 shift by a bad constant has a defined answer the program probably did not want, while a
 division by a constant zero has no answer at all and the trap is the behaviour.
 
 **T7.** `unreachable` is a terminator and it traps. It is not undefined behaviour and no
-pass may assume the block is dead. Verified on x86_64 and s390x: a program that reaches
-`unreachable` dies with `SIGILL` after its earlier output has been written. Pinned by
-`unreachable_terminator.lamina`.
+pass may assume the block is dead. Verified on x86_64 and s390x by a program written for
+the purpose: it writes a byte, reaches `unreachable`, and dies with `SIGILL` after that
+output has been written.
+
+**Nothing in `testcases/` pins the trap.** `unreachable_terminator.lamina` is the only
+testcase containing the instruction, and it does not reach it: the `unreachable` sits in
+`@abort_path`, called from a block guarded by a branch that is never taken, so the
+program exits 0 and its expected output is three ordinary lines. What that testcase pins
+is the other half of this clause — that no pass deletes a block containing
+`unreachable`. A testcase for the trap itself is still missing.
 
 **T8.** On i686 a narrow signed division is widened to 32 bits and divided with `idivl`,
 which does not fault on `MIN / -1` at that width, so the backend emits the check itself:
@@ -278,14 +294,37 @@ refusal only shows on a run-time value:
 
 | target | refusal |
 |---|---|
-| i686 | `i686 float to integer conversion is not implemented: x87 reports an out-of-range or NaN operand as the integer indefinite, not as the saturating result the contract names` |
-| RISC-V 32 | `RV32 float to integer conversion is not supported` |
+| i686 | the **32-bit-result** forms only: `i686 float to integer conversion is not implemented: x87 reports an out-of-range or NaN operand as the integer indefinite, not as the saturating result the contract names` |
+| RISC-V 32 | the **32-bit-result** forms only: `RV32 float to integer conversion is not supported` |
 | loongarch64 | the **unsigned** float-to-int form, and unsigned 64-bit int-to-float |
-| Cortex-M | `f64` at all: no Cortex-M FPU is double precision |
+| Cortex-M | **all** floating point, not `f64` alone; see below |
+| PTX, AMDGPU | nothing reaches the conversion: both stop at `GPU code emission: functions must be marked as kernels` |
 
 x86_64, aarch64, RISC-V 64, s390x, armv7, mips64, PowerPC64 and wasm accept all four
-directions. i686's message is the clearest statement of the rule in the tree: it refuses
-rather than emit a sequence that would not satisfy F7.
+directions.
+
+Cortex-M refuses `f32` as well as `f64`, and refuses it at the function boundary before
+the conversion is reached:
+
+```
+thumbv7m does not implement floating point: `a parameter of @f` on f32
+(this backend emits no VFP instructions and no soft-float library calls)
+```
+
+The `f64` form gets the same message ending `(no Cortex-M FPU is double precision)`.
+There is no floating point on this target at all, single precision included.
+
+The i686 and RISC-V 32 rows are narrower than they look, and the difference matters to a
+frontend. `fptoint.f64.i32` and `fptoint.f32.i32` are refused on both; `fptoint.f64.i64`
+and `fptoint.f32.i64` **compile** on both, and route to `__fixdfdi` and `__fixsfdi`
+rather than to an instruction. `builtins/` provides those helpers. Whether the Lamina
+builtin or a host `libgcc` wins at link on those two targets has not been checked here —
+neither target can be linked on the development host — so whether the wide form on i686
+and RISC-V 32 satisfies F7 is **unverified**. Treat it as an open question rather than
+as a guarantee.
+
+i686's message is the clearest statement of the rule in the tree for the forms it covers:
+it refuses rather than emit a sequence that would not satisfy F7.
 
 **F11.** **Unverified.** loongarch64 fixes up NaN but relies on `ftintrz` to saturate at
 both ends, where every other backend either clamps explicitly or uses an instruction
@@ -378,15 +417,25 @@ RISC-V cannot issue a store of i32 at alignment 1 (natural alignment is 4);
 its memory instructions fault on an unaligned address (function 'main')
 ```
 
-Verified by compilation. RISC-V, loongarch64 and armv7 refuse. x86_64, s390x, PowerPC64
-and i686 accept, correctly: their loads handle unaligned addresses. mips64 accepts and
-emits the unaligned forms `usw`/`ulw`. wasm accepts and its memory model has no
-alignment requirement. Pinned by `load_store_alignment.lamina`, which round-trips an
-`i32` at `align 1` on a byte-offset address.
+Verified by compilation. **RISC-V (32 and 64), loongarch64, armv7, PTX, AMDGPU and
+Cortex-M refuse**; the last of these in its own words, per M12. x86_64, s390x, aarch64,
+PowerPC64 (both byte orders) and i686 accept, correctly: their loads handle unaligned
+addresses. mips64 accepts and emits the unaligned forms `usw`/`ulw` (assembly only).
+wasm accepts and its memory model has no alignment requirement. Pinned by
+`load_store_alignment.lamina`, which round-trips an `i32` at `align 1` on a byte-offset
+address.
 
-**M12.** **Unverified gap.** Cortex-M accepts a stated sub-natural alignment and emits a
-plain `str`, which faults on an unaligned address on that core. It is the one target in
-M11's list that neither refuses nor handles it. Cortex-M cannot be executed here.
+**M12.** Cortex-M refuses a stated sub-natural alignment, by name and with the reason,
+which is why it appears in M11's refusal list rather than as an exception to it:
+
+```
+thumbv7m takes a UsageFault on an unaligned access whenever CCR.UNALIGN_TRP is set,
+and this `store` of i32 declares 1-byte alignment for a 4-byte value
+```
+
+`thumbv6m` refuses the same access, citing a HardFault rather than `CCR.UNALIGN_TRP`,
+since that core has no unaligned support to enable. Cortex-M cannot be executed here,
+but the refusal happens before code generation, so compiling is conclusive.
 
 **M13.** `volatile load` and `volatile store` must happen exactly once, must not be
 removed, and must not be reordered with other volatile accesses.
@@ -465,14 +514,18 @@ The reverse is also an error. Pinned by `aggregate_params.lamina`,
 the register-return budget. A float field is refused — only integer aggregates cross so
 far. The exact messages name the function.
 
-**M24.** Aggregates by value are refused by **loongarch64, wasm and PTX**:
+**M24.** Aggregates by value are refused by **loongarch64, wasm, PTX and AMDGPU**, each
+naming itself:
 
 ```
 LoongArch64 does not yet pass aggregates by value, as @s does
+Wasm32 does not yet pass aggregates by value, as @s does
+PTX does not yet pass aggregates by value, as @s does
+AMDGPU does not yet pass aggregates by value, as @s does
 ```
 
-Verified by compilation, for both arguments and returns. Every other target accepts
-them.
+Verified by compilation, for both arguments and returns. x86_64, aarch64, s390x,
+RISC-V 64, PowerPC64, mips64, armv7, i686 and Cortex-M accept them.
 
 **M25.** A vector type never crosses a boundary and never has a memory layout; see
 `S4`.
@@ -494,8 +547,11 @@ accepts:
 | `atomic_store` | yes | **no** | yes | **no** | yes |
 | read-modify-write | yes | yes | yes | yes | yes |
 | `atomic_cmpxchg` success | yes | yes | yes | yes | yes |
-| `atomic_cmpxchg` failure | yes | yes | **no** | **no** | yes |
 | `fence` | yes | yes | yes | yes | yes |
+
+`atomic_cmpxchg`'s **failure** ordering has no row here. What it accepts depends on
+the success ordering alongside it, which a one-dimensional row cannot express, so it is
+given as a matrix in `C3`.
 
 Verified by compilation. The refusals read:
 
@@ -504,15 +560,45 @@ atomic_load cannot use release ordering
   Hint: Use relaxed, acquire or seqcst
 atomic_store cannot use acquire ordering
   Hint: Use relaxed, release or seqcst
-atomic_cmpxchg cannot use release failure ordering
-  Hint: The failure ordering is a load: use relaxed, acquire or seqcst
 ```
 
 Pinned by `atomic_orderings.lamina`.
 
-**C3.** There is **no** rule that the failure ordering be no stronger than the success
-ordering. `atomic_cmpxchg.i64 %p, 1, 2, relaxed, seqcst` is accepted, and
-`atomic_cmpxchg.lamina` exercises that shape.
+**C3.** `atomic_cmpxchg` carries two orderings, written success first and failure
+second, and two rules govern the pair.
+
+The failure ordering is a load, so `release` and `acqrel` are refused as a failure
+ordering whatever the success ordering is:
+
+```
+atomic_cmpxchg cannot use release failure ordering with seqcst success ordering
+  Hint: the failure ordering is a load: use relaxed, acquire or seqcst
+```
+
+The failure ordering may also not be **stronger** than the success ordering, where
+strength is the order the orderings are written in above — `relaxed`, `acquire`,
+`release`, `acqrel`, `seqcst`:
+
+```
+atomic_cmpxchg cannot use seqcst failure ordering with relaxed success ordering
+  Hint: the failure ordering may not be stronger than the success ordering
+```
+
+Together the two rules give this matrix. All twenty-five combinations were compiled.
+
+| success \\ failure | relaxed | acquire | release | acqrel | seqcst |
+|---|---|---|---|---|---|
+| `relaxed` | yes | **no** | **no** | **no** | **no** |
+| `acquire` | yes | yes | **no** | **no** | **no** |
+| `release` | yes | yes | **no** | **no** | **no** |
+| `acqrel` | yes | yes | **no** | **no** | **no** |
+| `seqcst` | yes | yes | **no** | **no** | yes |
+
+The cell worth reading twice is the last column: a `seqcst` failure ordering is
+accepted only with a `seqcst` success ordering. Both refusals are raised in the parser,
+before any backend sees the module. `atomic_cmpxchg.lamina` uses four accepted pairs —
+`seqcst, seqcst`, `acquire, relaxed`, `acqrel, acquire` and `acquire, acquire` — so it
+pins the accept side of this matrix and none of the refusals.
 
 **C4.** **A read-modify-write returns the value that was in memory before the
 operation.** Verified on x86_64 and s390x: against a cell holding 100, `atomic_add.i64
@@ -694,7 +780,7 @@ system admits are **128 and 256**. Anything else is refused:
 
 ```
 <2 x i32> in load in '@main' is 64 bits, which is no vector register width
-  Hint: a vector fills one register; widths are 128 and 256 bits, so write
+  Hint: a vector fills one register; widths are 128, 256 bits, so write
   <4 x i32> instead of splitting the value yourself
 ```
 

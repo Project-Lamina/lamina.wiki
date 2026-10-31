@@ -14,7 +14,7 @@ each step.
         ▼  lowering
       LUMIR               machine IR: registers, machine types, still target independent
         │
-        ▼  transform pipeline (-O0 .. -O3)
+        ▼  transform pipeline (--opt-level 0 .. 3)
       LUMIR               optimized
         │
         ▼  mir_codegen, per target
@@ -84,7 +84,7 @@ produced from Lamina IR. The `lamina-mir` crate defines it. Usually just called 
 conversation and in the source.
 
 **Transform** — one optimization pass over LUMIR. The set that runs depends on the
-`-O` level.
+`--opt-level` the driver was given.
 
 **Backend** — the per-architecture emitter that turns LUMIR into assembly text.
 

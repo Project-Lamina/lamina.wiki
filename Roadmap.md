@@ -44,7 +44,7 @@ from a string or an element list, `switch`, the memory intrinsics, atomics inclu
 for functions the module does not define. `@extern` calls into libc on Linux.
 
 A separate machine-level IR keeps target concerns out of the layer frontends see. The
-optimizer runs from `-O0` to `-O3`. Assembly output exists for the targets in the table
+optimizer runs from `--opt-level 0` to `--opt-level 3`. Assembly output exists for the targets in the table
 below. The default toolchain is `ras` and `weld`, with GNU `as` and `ld` as the
 fallback. The `-g` flag writes a line table into the object file. C bindings give
 explicit ownership of every allocation. `--jit` runs a program in a default build. The
@@ -161,9 +161,9 @@ but not a run on that machine.
 | Target | Status | How far it gets | Notes |
 |---|---|---|---|
 | `x86_64_linux` | Tested | Run | The reference path, and the only one that goes from `.lamina` to a running binary without a tool Lamina did not write |
-| `x86_64_windows` | Experimental | Run | Win64. Refuses a variadic definition. Open correctness bugs, see [0.1](#01-correct-on-the-targets-we-claim) |
+| `x86_64_windows` | Experimental | Linked, not run | Win64. The `.exe` is written cross from Linux and nothing here executes it. Refuses a variadic definition. Open correctness bugs, see [0.1](#01-correct-on-the-targets-we-claim) |
 | `x86_64_freebsd` | Experimental | Compiled | ELF. The other BSDs are refused at the parser with a hint naming this one |
-| `aarch64_macos` | Partial | Run | Apple Silicon, AAPCS64. Keep production use conservative |
+| `aarch64_macos` | Partial | Linked, not run | Apple Silicon, AAPCS64. The Mach-O executable is written cross from Linux and nothing here runs one. Keep production use conservative |
 | `aarch64_linux` | Experimental | Assembled | Lowers everything but a variadic definition and inline assembly. `weld` cannot link it, so the link falls back to GNU `ld` |
 | `aarch64_windows` | Experimental | Compiled | Refused at assembly: neither `ras` nor GNU `as` writes Windows ARM64 objects |
 | `riscv64_unknown` | Experimental | Assembled | LP64D. The one cross target `weld` links by itself, for a program that needs no C library symbol. `rv64gcv` turns on the V extension and reaches the RVV lowering |
@@ -305,10 +305,10 @@ someone a reason to pick Lamina over the alternatives.
 
 | | Item | Detail |
 |---|---|---|
-| ◐ | Register allocation everywhere | `--regalloc` takes `incremental`, `linear` or `graph`. The default follows what a backend implements rather than what it is called: a backend with a global allocation pass takes `linear` at `-O1` and above, and one without takes `incremental` whatever the level. x86_64, aarch64, riscv32, riscv64, ppc64le and ppc64 have the pass; the rest do not. Bringing the remaining backends up and measuring what the choices buy is what is left |
+| ◐ | Register allocation everywhere | `--regalloc` takes `incremental`, `linear` or `graph`. The default follows what a backend implements rather than what it is called: a backend with a global allocation pass takes `linear` at `--opt-level 1` and above, and one without takes `incremental` whatever the level. x86_64, aarch64, riscv32, riscv64, ppc64le and ppc64 have the pass; the rest do not. Bringing the remaining backends up and measuring what the choices buy is what is left |
 | ◐ | Debug information | `-g` writes `.file` and `.loc` into the assembly, and `ras` writes a line table into the object. The line table is correct. The default `weld` link drops it, so the executable has no source lines. `-c gnu` keeps it. Only line tables exist. No variable or type information. i686 still gets line numbers from an instruction counter |
-| ◐ | Vectorization and scheduling with results | Vectors are in the surface IR and lower on x86_64, AArch64 and WebAssembly in a default build, so a frontend can emit them today. The auto-vectorizer is a separate thing: `nightly` only, x86_64 only, `-O3` only, and it widens one loop shape that the alias analysis can prove safe. Treat it as unproven. It refuses a loop it cannot show is safe at a list of guards, several of which no test exercises, and one of them was wrong until recently: a loop writing its induction variable a second time was widened as though the stride were one element. It stays experimental until the guards are covered and it shows measured wins |
-| ○ | Optimization-level equivalence (T5) | Every program must produce identical output at `-O0` through `-O3`. The cheapest check on the list, and it catches a pass that changes behavior instead of speed |
+| ◐ | Vectorization and scheduling with results | Vectors are in the surface IR and lower on x86_64, AArch64 and WebAssembly in a default build, so a frontend can emit them today. The auto-vectorizer is a separate thing: `nightly` only, x86_64 only, `--opt-level 3` only, and it widens one loop shape that the alias analysis can prove safe. Treat it as unproven. It refuses a loop it cannot show is safe at a list of guards, several of which no test exercises, and one of them was wrong until recently: a loop writing its induction variable a second time was widened as though the stride were one element. It stays experimental until the guards are covered and it shows measured wins |
+| ○ | Optimization-level equivalence (T5) | Every program must produce identical output at `--opt-level 0` through `--opt-level 3`. The cheapest check on the list, and it catches a pass that changes behavior instead of speed |
 | ○ | Emulated execution (T7) | AArch64, RISC-V 64 and PowerPC64 under QEMU as part of the checked suite rather than by hand, and the rest once their cross C libraries are in place |
 | ○ | Performance tracked per commit (T9) | Compile time, generated-code speed, binary size |
 | ○ | Internal cleanups | Transform metadata deduplication, splitting the modules that outgrew their file, and an audit of the sign-loss casts in codegen offset arithmetic. Some of those are probably latent bugs rather than style problems |
@@ -379,7 +379,7 @@ cannot.
 | T2 | Toolchain matrix: the same programs through `as`+`ld`, `clang`+`lld`, `ras`+`weld` | Divergence between our tools and the ones they replace | 0.2 |
 | T3 | Differential against an equivalent C program | Answers that are wrong but self-consistently wrong | 0.2 |
 | T6 | Cross-compilation smoke: emit assembly for every recognized target name | Panics and unimplemented arms in targets nobody exercises | 0.2 |
-| T5 | Optimization equivalence: `-O0` through `-O3` produce identical output | Passes that change behavior instead of speed | 0.3 |
+| T5 | Optimization equivalence: `--opt-level 0` through `--opt-level 3` produce identical output | Passes that change behavior instead of speed | 0.3 |
 | T7 | Emulated execution under QEMU | Correctness on targets with no native runner | 0.3 |
 | T9 | Compile time, runtime, and binary size recorded per commit | Slow regressions nobody notices | 0.3 |
 | T8 | Fuzz the parser and the IR validator | Panics on hostile input | 1.0 |
