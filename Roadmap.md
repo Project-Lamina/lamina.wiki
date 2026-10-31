@@ -63,19 +63,53 @@ architecture is one block and adding a property is one field, and the supported-
 list is derived from the same table rather than maintained beside it.
 
 A target is an architecture, an operating system, a sub-architecture and an
-**environment**: `<arch>_<os>[_<env>]`, where the environment is `gnu`, `musl`, `eabi`,
-`eabihf` or `none`. The C library, the ELF interpreter, the C runtime startup objects
-and the compiler runtime all come from that axis, so `s390x_linux` declares glibc rather
-than inheriting it from whichever cross compiler the build machine has. A combination an
-architecture does not accept is refused by name, with the accepted set in the hint.
+**environment**: `<arch>_<os>[_<env>]`, where the environment is `gnu`, `musl`,
+`lamina`, `eabi`, `eabihf` or `none`. The C library, the ELF interpreter, the C runtime
+startup objects and the compiler runtime all come from that axis, so `s390x_linux`
+declares glibc rather than inheriting it from whichever cross compiler the build machine
+has. A combination an architecture does not accept is refused by name, with the accepted
+set in the hint.
 
-Lamina ships its own compiler runtime. The twelve 128-bit routines — `__divti3`,
-`__udivti3`, `__modti3`, `__umodti3` and the eight i128-to-float and float-to-i128
-conversions — are written in Lamina IR, compiled per program for the requested target
-and linked ahead of `-lc`. A 128-bit program on x86_64 links with `weld` and no
-`libgcc`. The float-to-integer routines define what libgcc leaves undefined: NaN gives
-zero and an out-of-range value saturates, which is what the scalar conversion contract
-already says everywhere else.
+`lamina` is the exception on that list: it names Lamina's own C library, which is not
+written. It parses on x86_64 and aarch64 and the link refuses it by name, saying there
+is no Lamina libc, no startup objects and no loader, and naming the environments that
+do link. It is a declared target, not a feature. It stays that way until the libc is
+written, which comes after camina.
+
+Lamina ships its own compiler runtime, and it is now the whole of one. `builtins/`
+holds the 128-bit division, remainder and float-conversion routines and the 64-bit
+forms of the same set, written in Lamina IR, compiled per program for the requested
+target and linked ahead of `-lc`. Nothing on any target needs the host `libgcc`: a
+128-bit program on x86_64 and an `i64` division on i686 both link against routines the
+driver built. Where the host does have a `libgcc`, the GNU link path still names it
+after the compiled objects, so a symbol neither side covers still resolves. The
+float-to-integer routines define what libgcc leaves undefined: NaN gives zero and an
+out-of-range value saturates, which is what the scalar conversion contract already says
+everywhere else.
+
+What the IR means is written down separately from how it is spelled.
+[IR semantics](IR-semantics) is the normative page: numbered clauses for values,
+arithmetic, traps, floating point, memory, atomics, I/O, vectors and the
+target-dependent facts, each saying what an operation computes and which targets refuse
+it. A clause marked unverified was read out of the implementation rather than run.
+
+A backend either implements an operation or refuses it by name. Computing something
+else is the one outcome that is never acceptable, and a run of changes closed the cases
+where it still happened. `rv64i_linux` emitted `fadd.d` on an ISA with no
+floating-point unit and now refuses, naming the extension. i686 answered −128 for
+`div.i8 -128, -1` and now traps, as every other backend does. A loop that wrote its
+induction variable twice was widened by the vectorizer as though the stride were one
+element. `atomic_cmpxchg` checked its failure ordering on some paths and now checks it
+on all of them, and an atomic access whose address can be shown to be under-aligned is
+refused rather than lowered. Cortex-M refuses an access that declares less than the
+natural alignment of its type.
+
+Several things a module can write are now errors instead of quietly meaning something
+else. `inttoptr`'s suffix names the integer the pointer is built from, and
+`inttoptr.ptr`, `inttoptr.f64` and `inttoptr.bool` no longer parse. A shift by a
+constant count outside the operand's width is a compile error; a count computed at run
+time is still masked. `@extern` on a function that has a body is rejected. A removed
+opcode names its replacement in assignment form as well as in statement form.
 
 On x86_64, the same input produces byte-identical assembly across runs.
 
@@ -91,12 +125,11 @@ The benchmark programs in `benchmarks/` have a runner that compares them against
 - The RVV lowering is reachable now — `rv64gcv_linux` turns V on — but nothing has
   assembled or run its output.
 - Aggregates passed or returned by value depend on the target. See 0.1.
-- 64-bit integers are not lowered on every 32-bit target. i686 rejects an `i64`
-  return, and wasm32 rejects `i64` parameters and returns. `riscv32_unknown` rejects
-  64-bit division: it needs the `__divdi3` family, which the shipped routines do not
-  cover and a freestanding target gets no compiler runtime for.
-- A target with 32-bit integer registers still needs the host `libgcc`, for the same
-  reason: i686, armv7, thumbv6m, thumbv7m and riscv32 split every `i64`.
+- 64-bit integers are not lowered on every 32-bit target. wasm32 rejects `i64`
+  parameters and returns. `riscv32_unknown` rejects 64-bit division and float-to-integer
+  conversion: it is freestanding, and a freestanding target links no compiler runtime,
+  so the routine the operation needs is refused at compile time by name rather than left
+  to the linker. The routine exists; nothing puts it on the link line.
 - The `musl` environment is declared and not demonstrated. The GNU link path refuses
   without a musl cross compiler, and the `weld` path writes its own interpreter, so a
   `_musl` build on a glibc host carries the glibc interpreter. No musl binary has been
@@ -138,12 +171,12 @@ but not a run on that machine.
 | `riscv32_unknown` | Experimental | Compiled | The same backend, and no C library, so it refuses the division helpers rather than emit a call that cannot link. `ras` writes objects for Linux and the BSDs and not for `unknown`, so this spelling stops at the assembler |
 | `ppc64le_linux` | Experimental | Assembled | Little-endian ELFv2, assembled by `ras`, which has a PowerPC encoder |
 | `ppc64_linux` | Experimental | Compiled | Big-endian ELFv2, same backend. A separate architecture to `ras`, which has no encoder for it, so it needs GNU `as`. `ppc64-elfv1` is refused: ELFv1 is a different ABI, not a byte order |
-| `s390x_linux` | Experimental | Run under emulation | 64-bit z/Architecture, the first big-endian target, and the only cross target whose cross C library is installed here. Atomics, bit intrinsics, rotates, variadic definitions, checked arithmetic, TLS and inline assembly all lower; vectors are refused. No register allocator; every virtual register lives in a frame slot. Needs z196, because the bit intrinsics use `popcnt`. Its `va_list` is Lamina's 24-byte one, not the 32-byte s390x ELF ABI one, so it does not cross into C |
+| `s390x_linux` | Experimental | Run under emulation | 64-bit z/Architecture, the first big-endian target, and the only cross target whose cross C library is installed here. Atomics, bit intrinsics, rotates, variadic definitions, checked arithmetic, TLS and inline assembly all lower; vectors are refused, because nothing implements the z13 vector facility. No register allocator; every virtual register lives in a frame slot. Needs z196, because the bit intrinsics use `popcnt`. Its `va_list` is the 32-byte block the s390x ELF ABI defines, so it crosses into C |
 | `mips64_linux`, `mips64el_linux` | Experimental | Compiled | N64, both byte orders, one backend. Scalars, aggregates by value, indirect and variadic calls; atomics, bit intrinsics, rotates, vectors, inline assembly and variadic definitions refused. O32 is not implemented and `mips` is refused with a hint |
 | `loongarch64_linux` | Experimental | Compiled | Nothing here assembles LoongArch, so nothing catches a mistake in the text |
-| `thumbv6m_*`, `thumbv7m_*` | Experimental | Compiled | Cortex-M, bare-metal ELF, Thumb only. No floating point, no 64-bit integers, no atomics, no vectors. ARMv6-M also refuses division and unaligned access |
+| `thumbv6m_*`, `thumbv7m_*` | Experimental | Compiled | Cortex-M, bare-metal ELF, Thumb only. No floating point, no 64-bit integers, no atomics, no vectors. Both refuse an access that declares less than the natural alignment of its type: ARMv6-M faults on one outright, and ARMv7-M faults on one whenever `CCR.UNALIGN_TRP` is set, which this backend emits no startup code to clear. ARMv6-M also refuses division |
 | `armv7_linux` | Experimental | Compiled | AAPCS-VFP hard float. Composite return values of 5 to 8 bytes are wrong, see above |
-| `i686_linux` | Experimental | Run | cdecl with x87. Refuses a 64-bit integer return, float-to-int, atomics and vectors |
+| `i686_linux` | Experimental | Run | cdecl with x87. Returns a 64-bit integer in `%edx:%eax` and reaches the 64-bit division and float-conversion routines through the compiler runtime. Refuses atomics and vectors. Traps `div.i8 -128, -1` and the other narrow signed overflows, as every other backend does |
 | `wasm32_*`, `wasm64_*` | Experimental | Compiled | WebAssembly text. Assembling it needs `wat2wasm` |
 | `nvptx64_cuda`, `amdgcn_amdhsa` | Experimental | Compiled | GPU text, never linked. A module needs a `@kernel` function |
 | `arm32_*` | Rejected on purpose | — | Refused where the target string is parsed. `arm32` names no ARM revision, floating-point ABI or profile, so there is no machine to generate code for; the hint names `armv7`, `thumbv6m` and `thumbv7m` |
@@ -272,9 +305,9 @@ someone a reason to pick Lamina over the alternatives.
 
 | | Item | Detail |
 |---|---|---|
-| ○ | Register allocation everywhere | `--regalloc` takes `incremental`, `linear` or `graph`. The default is `linear` at `-O1` and above on x86_64, and `incremental` otherwise. Bring the choices to parity across backends and measure what they buy |
+| ◐ | Register allocation everywhere | `--regalloc` takes `incremental`, `linear` or `graph`. The default follows what a backend implements rather than what it is called: a backend with a global allocation pass takes `linear` at `-O1` and above, and one without takes `incremental` whatever the level. x86_64, aarch64, riscv32, riscv64, ppc64le and ppc64 have the pass; the rest do not. Bringing the remaining backends up and measuring what the choices buy is what is left |
 | ◐ | Debug information | `-g` writes `.file` and `.loc` into the assembly, and `ras` writes a line table into the object. The line table is correct. The default `weld` link drops it, so the executable has no source lines. `-c gnu` keeps it. Only line tables exist. No variable or type information. i686 still gets line numbers from an instruction counter |
-| ◐ | Vectorization and scheduling with results | Vectors are in the surface IR and lower on x86_64, AArch64 and WebAssembly in a default build, so a frontend can emit them today. The auto-vectorizer is a separate thing: `nightly` only, x86_64 only, `-O3` only, and it widens one loop shape that the alias analysis can prove safe. It stays there until it shows measured wins |
+| ◐ | Vectorization and scheduling with results | Vectors are in the surface IR and lower on x86_64, AArch64 and WebAssembly in a default build, so a frontend can emit them today. The auto-vectorizer is a separate thing: `nightly` only, x86_64 only, `-O3` only, and it widens one loop shape that the alias analysis can prove safe. Treat it as unproven. It refuses a loop it cannot show is safe at a list of guards, several of which no test exercises, and one of them was wrong until recently: a loop writing its induction variable a second time was widened as though the stride were one element. It stays experimental until the guards are covered and it shows measured wins |
 | ○ | Optimization-level equivalence (T5) | Every program must produce identical output at `-O0` through `-O3`. The cheapest check on the list, and it catches a pass that changes behavior instead of speed |
 | ○ | Emulated execution (T7) | AArch64, RISC-V 64 and PowerPC64 under QEMU as part of the checked suite rather than by hand, and the rest once their cross C libraries are in place |
 | ○ | Performance tracked per commit (T9) | Compile time, generated-code speed, binary size |
@@ -362,6 +395,10 @@ missing is the cross C libraries, so most programs never link far enough to hand
 anything, and a freestanding program that does link has no startup code and faults when
 its entry function returns. s390x is the one architecture whose cross libc is present,
 and it is the one whose recorded programs are built, run and checked under emulation.
+A recorded program is skipped there only where the reason is written down against it:
+`inline_asm_rdtsc` reads the x86 timestamp counter, which has no z equivalent, and
+`vector_operations` needs the z13 vector facility, which the backend does not
+implement. Inline assembly itself lowers and runs.
 AArch64, RISC-V 64 and PowerPC64 cannot be linked here at all: the driver stops with an
 error naming the cross `gcc` it looked for, because the startup objects come from it.
 

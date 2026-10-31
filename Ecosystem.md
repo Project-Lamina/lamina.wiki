@@ -94,13 +94,15 @@ Other gaps a frontend author will meet:
 - Aggregates passed or returned by value depend on the target. x86_64 handles them
   against the C ABI. Other backends reject some cases by name. See
   [0.1](Roadmap#01-correct-on-the-targets-we-claim).
-- 64-bit integers do not work on every 32-bit target. i686 rejects an `i64` return,
-  wasm32 rejects `i64` parameters and returns, and `riscv32_unknown` rejects 64-bit
-  division, which needs a helper the shipped compiler runtime does not cover and a
-  freestanding target gets no compiler runtime for.
-- 128-bit arithmetic calls Lamina's own compiler runtime, which the driver compiles for
-  the target and links for you. You do not have to supply `__divti3`, except on a
-  freestanding target, where nothing is linked that the module did not ask for.
+- 64-bit integers do not work on every 32-bit target. wasm32 rejects `i64` parameters
+  and returns. i686 returns one in `%edx:%eax` and divides through the compiler
+  runtime. `riscv32_unknown` rejects 64-bit division, because it is freestanding and a
+  freestanding target links no compiler runtime; the routine exists, nothing puts it on
+  the link line.
+- 128-bit and 64-bit arithmetic that has no single instruction calls Lamina's own
+  compiler runtime, which the driver compiles for the target and links for you. You do
+  not have to supply `__divti3` or `__divdi3`, except on a freestanding target, where
+  nothing is linked that the module did not ask for.
 
 Neither is a reason not to start. Know them before you do.
 

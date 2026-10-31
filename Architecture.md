@@ -55,6 +55,11 @@ actual per-instruction emitters live in the root crate under `src/mir_codegen/`.
 are adding an architecture you will touch both, which is exactly the problem the codegen
 trait in [0.2](Roadmap#02-a-backend-you-can-add-a-target-to) is meant to solve.
 
+The IR's meaning is stated separately from its syntax. [IR semantics](IR-semantics) is
+the normative page: numbered clauses saying what each operation computes, what traps,
+and which targets refuse it. Where this page or another one describes a behaviour in
+passing, that page is the one that decides.
+
 ## Why two IRs
 
 Lamina IR is what a frontend targets. It is typed and block-based, and knows nothing about
@@ -89,17 +94,21 @@ architecture: `rv64gc`, `armv7a-neon`, `aarch64v8.2`, `ppc64le-power9`. The pars
 recognizes more names than the driver accepts, and the driver accepts more than any one
 backend finishes. See [the target table](Roadmap#status).
 
-**Environment** — the fourth axis of a target: `gnu`, `musl`, `eabi`, `eabihf` or
-`none`. It decides the C library, the ELF interpreter, the C runtime startup objects and
-the compiler runtime. Left out of a target name, each architecture and operating system
-pair declares its own; `none` is freestanding and is what an operating system that
-supplies its own runtime takes.
+**Environment** — the fourth axis of a target: `gnu`, `musl`, `lamina`, `eabi`,
+`eabihf` or `none`. It decides the C library, the ELF interpreter, the C runtime startup
+objects and the compiler runtime. Left out of a target name, each architecture and
+operating system pair declares its own; `none` is freestanding and is what an operating
+system that supplies its own runtime takes. `lamina` names Lamina's own C library. It
+parses on x86_64 and aarch64 and nothing implements it, so the link refuses by name
+rather than borrowing another libc's loader and startup objects.
 
 **Compiler runtime** — the routines code generation calls that the user did not write,
 such as `__divti3`. Lamina's own are in `builtins/`, written in Lamina IR and compiled
-per program for the target. They cover 128-bit arithmetic and conversion only, so an
-architecture with 32-bit integer registers still needs the host `libgcc` for the
-`__divdi3` family.
+per program for the target. They cover the 128-bit division, remainder and float
+conversion routines and the 64-bit forms of the same, so an architecture whose integer
+registers hold 32 bits gets its `__divdi3` family from the same place. No host `libgcc`
+is required on any target. Where the host happens to have one, the GNU link path still
+names it after the compiled routines.
 
 **Host detection** — working out the target of the machine the compiler is running on.
 It fails with a message naming the architecture or operating system when there is no
@@ -122,6 +131,7 @@ adjusting `rsp`. Unusable in anything that takes interrupts.
 
 ## Where to go next
 
+- [IR semantics](IR-semantics) for what each operation means, clause by clause
 - [Roadmap](Roadmap) for what is being worked on and in what order
 - [Releases](Releases) for versioning and what `nightly` means
 - [Ecosystem](Ecosystem) for projects built on Lamina

@@ -55,6 +55,7 @@ The toolchain is four repositories:
 |---|---|
 | **[Roadmap](Roadmap)** | Which targets work, what each milestone has to prove, and what is still open |
 | [Architecture](Architecture) | How a program travels from IR text to an executable, which crate owns each step, and a glossary |
+| [IR semantics](IR-semantics) | What the IR means, as numbered clauses: what each operation computes, what traps, and which targets refuse it |
 | [Releases](Releases) | Versioning, the two release channels, and what the `nightly` feature actually gates |
 | [Ecosystem](Ecosystem) | Projects built on Lamina, and what writing a frontend involves |
 | [Artery target](Artery-target) | Supporting the Artery kernel: what a freestanding target demands, and the work to get there |
@@ -64,7 +65,7 @@ For using it:
 - [Getting started](https://lamina.sh/docs/getting-started): install, then compile a
   first module
 - [IR language reference](https://lamina.sh/docs/ir): syntax, types, instructions,
-  memory model
+  memory model. [IR semantics](IR-semantics) says what that syntax denotes
 - [Compiler driver](https://lamina.sh/docs/cli): output modes, targets, toolchain
   selection, register allocators
 - [Targets and backends](https://lamina.sh/docs/targets): what is tested, what is
