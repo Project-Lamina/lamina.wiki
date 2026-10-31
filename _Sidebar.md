@@ -2,6 +2,7 @@
 
 - [Roadmap](Roadmap)
 - [Architecture](Architecture)
+- [IR semantics](IR-semantics)
 - [Releases](Releases)
 - [Ecosystem](Ecosystem)
 - [Artery target](Artery-target)
