@@ -39,7 +39,7 @@ encodes LUMIR straight to bytes in executable memory, which is what `--jit` and 
 | `lamina-ir` | The IR itself: types, instructions, modules, `IRBuilder`, and the owned builder the C bindings use |
 | `lamina-mir` | LUMIR type definitions: modules, functions, instructions, registers, machine types |
 | `lamina-codegen` | Shared codegen machinery: ABI, stack frames, register allocation, and the target-support tables |
-| `lamina-platform` | Target vocabulary and host detection. Split out to avoid a dependency cycle with `ras` |
+| `lamina-platform` | Target vocabulary and host detection, including the architecture table every per-architecture property comes from. Split out to avoid a dependency cycle with `ras` |
 | `lamina-c` | The C API. Opaque handles, explicit ownership. Reports its own version through `lia_version()` |
 | `ras` | Assembler. Assembly text to object file, and the encoder the JIT uses |
 | `weld` | Linker. Objects to executable |
@@ -48,7 +48,9 @@ encodes LUMIR straight to bytes in executable memory, which is what `--jit` and 
 
 Code generation lives in two places, and the split is not obvious from the names.
 `lamina-codegen` holds the *shared* pieces: ABI rules, frame layout, register
-allocation, and the table saying which architecture and OS pairs are supported. The
+allocation, and the table saying which architecture and OS pairs are supported.
+Everything an architecture states about *itself* — widths, byte order, alignments,
+interpreters, environments — is one step further out, in `lamina-platform`. The
 actual per-instruction emitters live in the root crate under `src/mir_codegen/`. If you
 are adding an architecture you will touch both, which is exactly the problem the codegen
 trait in [0.2](Roadmap#02-a-backend-you-can-add-a-target-to) is meant to solve.
@@ -81,11 +83,23 @@ conversation and in the source.
 
 **Backend** — the per-architecture emitter that turns LUMIR into assembly text.
 
-**Target name** — architecture plus operating system, written `x86_64_linux` and so
-on, with an optional sub-architecture in place of the bare architecture: `rv64gc`,
-`armv7a-neon`, `aarch64v8.2`, `ppc64le-power9`. The parser recognizes more names than
-the driver accepts, and the driver accepts more than any one backend finishes. See
-[the target table](Roadmap#status).
+**Target name** — `<architecture>_<operating-system>[_<environment>]`, written
+`x86_64_linux` or `x86_64_linux_musl`. A sub-architecture may stand in place of the bare
+architecture: `rv64gc`, `armv7a-neon`, `aarch64v8.2`, `ppc64le-power9`. The parser
+recognizes more names than the driver accepts, and the driver accepts more than any one
+backend finishes. See [the target table](Roadmap#status).
+
+**Environment** — the fourth axis of a target: `gnu`, `musl`, `eabi`, `eabihf` or
+`none`. It decides the C library, the ELF interpreter, the C runtime startup objects and
+the compiler runtime. Left out of a target name, each architecture and operating system
+pair declares its own; `none` is freestanding and is what an operating system that
+supplies its own runtime takes.
+
+**Compiler runtime** — the routines code generation calls that the user did not write,
+such as `__divti3`. Lamina's own are in `builtins/`, written in Lamina IR and compiled
+per program for the target. They cover 128-bit arithmetic and conversion only, so an
+architecture with 32-bit integer registers still needs the host `libgcc` for the
+`__divdi3` family.
 
 **Host detection** — working out the target of the machine the compiler is running on.
 It fails with a message naming the architecture or operating system when there is no
