@@ -182,7 +182,7 @@ and branches to a trapping instruction. The sequences differ:
 | target | divide by zero | `MIN / -1` | trap instruction |
 |---|---|---|---|
 | x86_64 | hardware `#DE` | hardware `#DE` at 64 bits; explicit check at narrower widths | `ud2`, or the fault |
-| i686 | hardware `#DE` | **not checked at narrow widths**, see T8 | — |
+| i686 | hardware `#DE` | `ud2` at narrow widths, see T8 | — |
 | aarch64 | `cbnz` guard | `cmn`/`cmp` guard | `udf #0` |
 | RISC-V | `bnez` guard | `bne` guards | `.word 0` |
 | s390x | `ltgr`/`brcl` guard | `cgr`/`brcl` guards | `j .+2`, a branch into the middle of its own encoding |
@@ -210,11 +210,11 @@ pass may assume the block is dead. Verified on x86_64 and s390x: a program that 
 `unreachable` dies with `SIGILL` after its earlier output has been written. Pinned by
 `unreachable_terminator.lamina`.
 
-**T8.** **Known divergence.** On i686, `div.i8 -128, -1` does not trap. It yields −128.
-Narrow operands are widened to 32 bits and divided with `idivl`, which does not fault,
-and the i686 backend is the only one that emits no `MIN / -1` check. Verified by
-execution: the same program traps with `SIGILL` on x86_64 and on s390x and prints `-128`
-on i686. The semantics are T2; i686 does not implement them.
+**T8.** On i686 a narrow signed division is widened to 32 bits and divided with `idivl`,
+which does not fault on `MIN / -1` at that width, so the backend emits the check itself:
+`cmpl` against −1, `cmpl` against the type's minimum, then `ud2`. Verified by execution:
+`div.i8 -128, -1` traps on i686, x86_64 and s390x alike. Until `e3133eaa` it returned
+−128 on i686, which is why T2 names the trap rather than leaving it to the hardware.
 
 **T9.** 128-bit division and remainder call into `builtins/`, which do not fault. The
 lowering synthesises the trap: it computes a predicate that is zero exactly in the
