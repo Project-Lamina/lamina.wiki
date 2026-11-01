@@ -19,8 +19,9 @@ never conforming.** Several operations are implemented on some targets and refus
 others; each clause says which, and the lists are facts about the current
 implementation, not promises.
 
-Two targets can be executed on the machine these clauses were checked on: x86_64 Linux
-natively, and s390x Linux under qemu. A clause marked **unverified** was read out of the
+Four targets can be executed on the machine these clauses were checked on: x86_64 Linux
+and i686 Linux natively, s390x Linux under qemu, and wasm32 under wasmtime. Everything
+else is checked by compilation only. A clause marked **unverified** was read out of the
 implementation but not run.
 
 ---
@@ -121,8 +122,28 @@ register pair and no backend reports the overflow of the pair as a whole`. Pinne
 
 ### Shifts
 
-**A11.** A shift count has the same type as the value being shifted. A count of a
-different type is a compile error.
+**A11.** A shift count has the same **width** as the value being shifted. Signedness is
+free: `shl.i64 %x, %c` with `%c : u64` is accepted and runs. A count of a different
+width is a validation error:
+
+```
+the right operand of '%s = shl.i64 %x, %c' in block 'entry' of '@main' is '%c', which
+has type i32, but the instruction states i64
+  Hint: both operands take the instruction's type, a shift count included; convert '%c'
+  to i64 first
+```
+
+The same rule covers every operand an instruction states a type for, not shifts alone:
+both operands of a binary or compare, the operand of a unary, the two arms of a
+`select`, the stored value of a `store`, an `atomic_store` or an `atomic_binary`, and
+the expected and desired values of an `atomic_cmpxchg`. Those positions get a hint
+reading `the value an instruction names takes the instruction's type`. A vector operand
+is the same rule over the lane type and the lane count — a `<4 x i32>` does not stand
+where `<2 x i64>` is stated, and neither does a scalar — with the hint `an operand of a
+vector operation has the instruction's lane type and lane count`.
+
+The one deliberate exception is a **vector** shift or rotate, whose count may be a
+scalar: `shl.<2 x i64> %v, %c` with `%c : i64` is accepted.
 
 **A12.** At run time the count is masked with `width - 1`. `shl.i8 %x, %c` shifts by
 `%c & 7`. This is the rule on every backend, including the narrow widths where the
@@ -201,11 +222,15 @@ and branches to a trapping instruction. The sequences differ:
 | armv7, Cortex-M | `cmp` guard | `cmn`/`cmp` guards | `udf #0` |
 | wasm | the wasm trap | explicit check | `unreachable` |
 
-**T5.** The *signal* a trap raises is target-defined. x86_64 raises `SIGFPE` for a
-division fault; s390x, aarch64, RISC-V, loongarch64 and ARM raise `SIGILL`; PowerPC64
-raises `SIGTRAP`; wasm raises a `RuntimeError`. Verified: the same `div.i64 10, 0`
-program exits with signal 8 on x86_64 and signal 4 under qemu-s390x. **A program must
-not depend on which signal it gets.** The guarantee is that execution stops there.
+**T5.** The *signal* a trap raises is target-defined, and on one target it is not even
+uniform across widths. x86_64 raises `SIGFPE` where the hardware divide faults — every
+divide by zero, and `MIN / -1` at 64 bits — but the explicit `MIN / -1` check at `i8`,
+`i16` and `i32` reaches T4's `ud2` and raises `SIGILL`. s390x, aarch64, RISC-V,
+loongarch64 and ARM raise `SIGILL`; PowerPC64 raises `SIGTRAP`; wasm raises a
+`RuntimeError`. Verified: `div.i64 10, 0` exits with signal 8 on x86_64 and signal 4
+under qemu-s390x, while `div.i32 -2147483648, -1` exits with signal 4 on x86_64.
+**A program must not depend on which signal it gets.** The guarantee is that execution
+stops there.
 
 **T6.** A division by zero the compiler can see is **not** a compile error. `div.i64
 10, 0` compiles and traps at run time, at `--opt-level 0` and at `--opt-level 2`.
@@ -258,10 +283,23 @@ to spell the other four combinations, and no `ord`/`uno` predicate. Pinned by
 **F5.** There are no `inf` or `nan` literals. The only ways to obtain one are to compute
 it, as `div.f64 0.0, 0.0`, or to bitcast an integer pattern.
 
-**F6.** A float literal is parsed as `f64` and then narrowed if the context is `f32`.
-This is a double rounding, and for a decimal string with enough significant digits it
-can differ from the correctly rounded decimal-to-`f32` result. **Unverified**: no test
-pins a case where the two differ.
+**F6.** A float literal in an `f32` context is rounded **once**, from the decimal text
+straight to `f32`. It is not parsed as `f64` and then narrowed, so there is no double
+rounding to go wrong. This is the same single-rounding contract F12 states for
+`inttofp`.
+
+The difference is observable. A decimal placed just above an `f32` midpoint but within
+half an `f64` ulp of it lands exactly on the midpoint when parsed as `f64`, and
+ties-to-even then rounds it down — one bit below the correctly rounded answer:
+
+| decimal | correct `f32` | if routed through `f64` | compiler |
+|---|---|---|---|
+| `1.5000000596046448031462006156289135105907917022705078125` | `0x3FC00001` | `0x3FC00000` | **`0x3FC00001`** |
+| `1.142222225666046170333700615628913510590791702270507812500` | `0x3F923457` | `0x3F923456` | **`0x3F923457`** |
+
+Verified on both literal paths: an instruction operand (`add.f32 <lit>, 0.0`) and a
+global initialiser (`global $g: f32 = <lit>`). Both round once, and both agree under the
+`nightly` build.
 
 ### Float to integer
 
@@ -294,8 +332,8 @@ refusal only shows on a run-time value:
 
 | target | refusal |
 |---|---|
-| i686 | the **32-bit-result** forms only: `i686 float to integer conversion is not implemented: x87 reports an out-of-range or NaN operand as the integer indefinite, not as the saturating result the contract names` |
-| RISC-V 32 | the **32-bit-result** forms only: `RV32 float to integer conversion is not supported` |
+| i686 | float-to-int, every **result of 32 bits or narrower** — `i8 i16 i32 u8 u16 u32`: `i686 float to integer conversion is not implemented: x87 reports an out-of-range or NaN operand as the integer indefinite, not as the saturating result the contract names` |
+| RISC-V 32 | float-to-int, every **result of 32 bits or narrower**: `RV32 float to integer conversion is not supported` |
 | loongarch64 | the **unsigned** float-to-int form, and unsigned 64-bit int-to-float |
 | Cortex-M | **all** floating point, not `f64` alone; see below |
 | PTX, AMDGPU | nothing reaches the conversion: both stop at `GPU code emission: functions must be marked as kernels` |
@@ -314,7 +352,13 @@ thumbv7m does not implement floating point: `a parameter of @f` on f32
 The `f64` form gets the same message ending `(no Cortex-M FPU is double precision)`.
 There is no floating point on this target at all, single precision included.
 
-The i686 and RISC-V 32 rows are narrower than they look, and the difference matters to a
+The i686 and RISC-V 32 rows are **float-to-int only**. Both targets accept every
+`inttofp` form whose source can be named on a 32-bit target: `i8 i16 i32 u8 u16 u32`
+convert inline, `i64` and `u64` route to builtins, and a 128-bit source is refused
+earlier by P6's rule rather than by the conversion. Swept over all 32 source/target
+combinations on each, there is no int-to-float refusal left on either.
+
+The float-to-int rows are narrower than they look, and the difference matters to a
 frontend. `fptoint.f64.i32` and `fptoint.f32.i32` are refused on both; `fptoint.f64.i64`
 and `fptoint.f32.i64` **compile** on both, and route to `__fixdfdi` and `__fixsfdi`
 rather than to an instruction. `builtins/` provides those helpers. Whether the Lamina
@@ -510,9 +554,21 @@ The reverse is also an error. Pinned by `aggregate_params.lamina`,
 `aggregate_sret_return.lamina`, `aggregate_mixed_args.lamina` and
 `aggregate_memory_params.lamina`.
 
-**M23.** An aggregate crossing a boundary must be a non-empty integer aggregate within
-the register-return budget. A float field is refused — only integer aggregates cross so
-far. The exact messages name the function.
+**M23.** An aggregate crossing a boundary must be a non-empty **integer** aggregate. A
+float field is refused, and so is an aggregate of zero bytes. The messages name the
+value and the function:
+
+```
+%p of @s has a float field; only integer aggregates cross a boundary so far
+%p of @s is empty; an aggregate crossing a boundary holds at least one byte
+```
+
+The empty case is reachable through `[0 x i8]`; a `struct { }` is refused earlier by the
+parser.
+
+There is **no size limit**. A 512-byte aggregate — `struct { a: [64 x i64] }` — passes
+as an argument and comes back as a return on x86_64, and round-trips its contents
+correctly. Do not assume a register-return budget: the compiler enforces none.
 
 **M24.** Aggregates by value are refused by **loongarch64, wasm, PTX and AMDGPU**, each
 naming itself:
@@ -525,7 +581,7 @@ AMDGPU does not yet pass aggregates by value, as @s does
 ```
 
 Verified by compilation, for both arguments and returns. x86_64, aarch64, s390x,
-RISC-V 64, PowerPC64, mips64, armv7, i686 and Cortex-M accept them.
+RISC-V 64, **RISC-V 32**, PowerPC64, mips64, armv7, i686 and Cortex-M accept them.
 
 **M25.** A vector type never crosses a boundary and never has a memory layout; see
 `S4`.
@@ -627,11 +683,31 @@ see the findings.
 
 ## Input and output
 
-**I1.** Four operations reach the outside world: `writebyte <value>`,
-`write <ptr>, <size>`, `readbyte` and `read <ptr>, <size>`. They are kept, against the
-rule in `Plan/philosophy.md` that an operation earns its place only if the compiler must
-understand it, because they are raw syscalls with no formatting policy. They are what
-makes a target with no libc possible at all.
+**I1.** Four operations reach the outside world. Each **produces a result** and the
+parser requires a name for it, so none of them is spelled as a bare statement:
+
+```
+%r = writebyte <value>
+%r = write <ptr>, <size>
+%r = readbyte
+%r = read <ptr>, <size>
+```
+
+A trailing bare name is the equivalent spelling the parser's own hint gives —
+`writebyte <value>, <name>`, `readbyte <name>`, `write <ptr>, <size>, <name>`,
+`read <ptr>, <size>, <name>` — and it takes the name without a `%`. Omitting the result
+altogether is a parse error, one per operation:
+
+```
+writebyte needs a result name on the same line
+  Hint: Write 'writebyte <value>, <name>'
+```
+
+I3 describes what that result is.
+
+The four are kept, against the rule in `Plan/philosophy.md` that an operation earns its
+place only if the compiler must understand it, because they are raw syscalls with no
+formatting policy. They are what makes a target with no libc possible at all.
 
 **I2.** Output goes to file descriptor 1 and input comes from file descriptor 0. There
 is no descriptor operand.
@@ -698,9 +774,12 @@ outputs. `io_types.lamina` stores an `i32` and writes its four bytes; the runner
 `io_types.expected` or `io_types.big.expected` by the target's byte order. Verified: the
 program produces `40 e2 01 00` on x86_64 and `00 01 e2 40` under qemu-s390x.
 
-**P4.** No target has 128-bit integer registers, so a 128-bit value is two 64-bit words
-everywhere. In memory the low word comes first on a little-endian target and the high
-word first on a big-endian one.
+**P4.** No target has 128-bit integer registers, so wherever a 128-bit value exists at
+all it is two 64-bit words. It does not exist everywhere: see P6 for the 32-bit targets,
+which refuse it outright rather than split it into four. In memory the low word comes
+first on a little-endian target and the high word first on a big-endian one. Verified:
+storing `(7 << 64) | 3` and reading the two halves back gives `3, 7` on x86_64 and
+`7, 3` on s390x.
 
 **P5.** At a function boundary an `i128` is a 16-byte integer aggregate, and **each
 target then applies its own aggregate rule**. The convention is not uniform:
@@ -720,11 +799,40 @@ through it. "Two words at a function boundary" describes x86_64, aarch64, RISC-V
 PowerPC64; it does not describe s390x or Windows. Pinned by `i128_abi.lamina` and
 `argument_alignment.rs`.
 
-**P6.** `add sub mul and or xor shl shr rotl rotr`, the unary operations and the
-conversions are available for `i128`. `div` and `rem` call `__divti3` and its family,
-and the int/float conversions call `__floatti*` and `__fixti*`. These are satisfied by
-Lamina's own `builtins/`, written in Lamina IR and compiled for the target, ahead of any
-host archive.
+**P6.** `i128` is **not a usable value type on a 32-bit machine target at all** — not
+merely at a boundary. A bare local with no call in sight,
+
+```lamina
+%a = add.i128 1, 2
+```
+
+is refused on `i686`, `riscv32`, `armv7`, `thumbv6m` and `thumbv7m`:
+
+```
+`%a = add.i128 1, 2` names a 128-bit integer on a 32-bit target: that takes four
+registers, and only pairs are split
+```
+
+`stackalloc.i128` is refused the same way, with its own reason:
+
+```
+`%q = stackalloc.i128` names a 128-bit integer on a 32-bit target: the slot itself is
+sixteen bytes, but no load or store of it can be legalized, because only register pairs
+are split
+```
+
+P5's `32-bit targets | refused` row is scoped to the ABI; this clause is the wider rule
+it is a consequence of. **wasm32 is the exception**: it is 32-bit but has no register
+pairs to legalize into, so a local `i128` compiles and computes correctly there
+(verified under wasmtime: an `i128` carry out of the low word gives the right high
+word). wasm32 still refuses `i128` at a boundary, and therefore refuses `div`/`rem`
+too, since those call a helper that takes one.
+
+On the targets where it exists, `add sub mul and or xor shl shr rotl rotr`, the unary
+operations and the conversions are available for `i128`. `div` and `rem` call `__divti3`
+and its family, and the int/float conversions call `__floatti*` and `__fixti*`. These
+are satisfied by Lamina's own `builtins/`, written in Lamina IR and compiled for the
+target, ahead of any host archive.
 
 **P7.** `i128` arguments and results of `callptr` are refused: an indirect call carries
 no callee signature to pass a 16-byte aggregate by.
@@ -760,8 +868,25 @@ where the environment is `gnu`, `musl`, `eabi`, `eabihf`, `none` or `lamina`. A
 sub-architecture may replace the architecture: `rv64gc`, `armv7a-neon`, `ppc64le-power9`,
 `aarch64v8.2`.
 
-**P12.** `none` selects no libc and no compiler runtime; a call to a helper is a link
-error. See I7 for what that means for the I/O operations.
+**P12.** `none` selects no libc and no compiler runtime. The two halves fail at
+**different times**, and a freestanding backend author needs both:
+
+- A **compiler-runtime helper** is refused at **code generation**, by name, before
+  anything is emitted:
+
+  ```
+  `__divti3` is a compiler runtime helper that the `none` environment does not provide;
+  define it in the module, or name an implementation with LAMINA_BUILTINS=__divti3=<symbol>
+  ```
+
+  The check is keyed on the environment axis and nothing else: `x86_64_linux`, `_gnu`,
+  `_musl` and `_lamina` all accept `div.i128`; only `_none` refuses. Verified on
+  x86_64, aarch64, s390x and RISC-V 64.
+
+- A **libc symbol** still fails at **link**, with nothing connecting it back to the
+  instruction that wanted it. See I7: a freestanding s390x build of a `writebyte` emits
+  `brasl %r14, write` and the link fails with `undefined reference to 'write'`, while
+  the same program on `x86_64_linux_none` lowers to a syscall and runs.
 
 **P13.** `lamina` names Lamina's own C library. It parses on x86_64 and aarch64 and
 refuses at link, by name, because that library does not exist yet.
