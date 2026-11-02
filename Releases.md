@@ -13,7 +13,7 @@ Every component versions independently.
 | `lamina-ras` | Assembler |
 | `lamina-weld` | Linker |
 | `lamina-ir`, `lamina-mir`, `lamina-codegen`, `lamina-platform` | Workspace members, published so `lamina` can depend on them |
-| `lamina-c` | `lia_version()` returns the crate version |
+| `lamina-c` | Not published. `lia_version()` returns the crate version |
 
 The current numbers are whatever the latest tagged release on each repository says.
 They are not written down here, because a number written down here goes stale.
@@ -101,11 +101,4 @@ rebuilds the C examples yet, so the headers and the exports can drift apart. See
 
 ## What "tested" means on a release
 
-A target being listed does not mean a release was verified on it. The testcase suite is
-run on Linux, which is the development host and the only one whose output is executed
-and checked natively. s390x is executed too, under QEMU user-mode emulation against its
-cross C library, which is a real run of the generated code and not a run on z hardware.
-Windows and macOS artifacts are built cross from Linux and are **not executed**: neither
-can be run here. Every other entry in the [target table](Roadmap#status) is compiled, or
-compiled and assembled, and not run.
-Closing that is the open part of [0.1](Roadmap#testing).
+A target being listed does not mean a release was verified on it. The 0.2.0 testcase suite passes all 176 cases on `ubuntu-latest`, `windows-latest` and `macos-latest` (arm64), and those are native runs of the generated code. s390x is executed too, under QEMU user-mode emulation against its cross C library, which is a real run of the generated code and not a run on z hardware. There is no x86_64 macOS runner in that list, so `x86_64_macos` is not run. The entries in the [target table](Roadmap#status) marked Run are the ones with a checked run. The rest are compiled, or compiled and assembled, and not run. Closing that is the open part of [0.1](Roadmap#testing).
