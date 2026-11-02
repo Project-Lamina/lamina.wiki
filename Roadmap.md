@@ -28,7 +28,7 @@ built on Lamina see [Ecosystem](Ecosystem).
 | [lamina](https://github.com/SkuldNorniern/lamina) | IR, MIR, optimizer, code generation, compiler driver |
 | [ras](https://github.com/Project-Lamina/ras) | Assembler. The default, with GNU `as` as the fallback |
 | [weld](https://github.com/Project-Lamina/weld) | Linker. The default, with GNU `ld` as the fallback |
-| [lamina-c](https://github.com/SkuldNorniern/lamina) | C bindings. `lia_version()` returns the crate version |
+| [lamina-c](https://github.com/SkuldNorniern/lamina) | C bindings. Not published. `lia_version()` returns the crate version |
 | [lamina-web](https://github.com/Project-Lamina/lamina-web) | Website and documentation |
 
 Each component versions independently. The current numbers are the latest tagged
@@ -55,6 +55,8 @@ element-wise arithmetic reusing the scalar opcodes, uniform and per-lane shifts,
 `splat`, `extractlane`, `insertlane`, `shuffle`, and `load` and `store` with a vector
 suffix. 128-bit vectors lower on x86_64, AArch64 and WebAssembly in a default build.
 This is not behind `nightly`; the auto-vectorizer that finds them for you is.
+
+Thread-local storage works on ELF (local-exec and initial-exec), on Windows x86_64 through the TEB TLS array and `_tls_index`, and on macOS AArch64 through Mach-O TLV descriptors. Inline assembly lowers on x86_64 (Linux and Windows), AArch64 (Linux and macOS) and s390x. Variadic functions work on System V x86_64, Win64 and AArch64 on Darwin. `@section` placement works on ELF, COFF and Mach-O. On Mach-O only `.text.<name>` maps, to `__TEXT,__<name>`, and the name is limited to 14 characters of `[A-Za-z0-9_]`. Anything else is refused.
 
 Every property of an architecture is stated once, in one block of one table: pointer
 width, register width, byte order, stack alignment, argument alignment, interpreter
@@ -138,7 +140,15 @@ The benchmark programs in `benchmarks/` have a runner that compares them against
 - i686 line numbers come from an instruction counter, not the source.
 - `-g` line tables are dropped when the default `weld` links the program. `-c gnu`
   keeps them.
-- The Windows x86_64 path has an open correctness bug. See 0.1.
+- The Windows x86_64 path has one open cause of its old bug: no CRT is requested for Windows
+  links. See 0.1.
+- Thread-local storage is refused on AArch64 Linux and AArch64 Windows.
+- Variadic definitions are still refused on AArch64 Linux, which uses AAPCS64.
+- Inline assembly is refused on every target not named under What works.
+- A struct of up to four floats (an HFA) goes in `x0`-`x7` on AArch64 instead of `v0`-`v7`.
+  That is consistent for Lamina-to-Lamina calls and disagrees with C.
+- `weld` has no per-target library search paths, so `--target freebsd` still searches Linux
+  paths.
 
 ### Targets
 
@@ -161,17 +171,17 @@ but not a run on that machine.
 | Target | Status | How far it gets | Notes |
 |---|---|---|---|
 | `x86_64_linux` | Tested | Run | The reference path, and the only one that goes from `.lamina` to a running binary without a tool Lamina did not write |
-| `x86_64_windows` | Experimental | Linked, not run | Win64. The `.exe` is written cross from Linux and nothing here executes it. Refuses a variadic definition. Open correctness bugs, see [0.1](#01-correct-on-the-targets-we-claim) |
+| `x86_64_windows` | Experimental | Run | Win64. The testcase suite passes on `windows-latest`. Variadic definitions, thread-local storage and inline assembly lower. The CRT item in [0.1](#01-correct-on-the-targets-we-claim) is still open |
 | `x86_64_freebsd` | Experimental | Compiled | ELF. The other BSDs are refused at the parser with a hint naming this one |
-| `aarch64_macos` | Partial | Linked, not run | Apple Silicon, AAPCS64. The Mach-O executable is written cross from Linux and nothing here runs one. Keep production use conservative |
-| `aarch64_linux` | Experimental | Assembled | Lowers everything but a variadic definition and inline assembly. `weld` cannot link it, so the link falls back to GNU `ld` |
+| `aarch64_macos` | Partial | Run | Apple Silicon, AAPCS64. The testcase suite passes on `macos-latest` (arm64). Thread-local storage through Mach-O TLV descriptors, variadic definitions and inline assembly lower. Keep production use conservative |
+| `aarch64_linux` | Experimental | Assembled | Lowers inline assembly and everything except a variadic definition and thread-local storage. `weld` cannot link it, so the link falls back to GNU `ld` |
 | `aarch64_windows` | Experimental | Compiled | Refused at assembly: neither `ras` nor GNU `as` writes Windows ARM64 objects |
 | `riscv64_unknown` | Experimental | Assembled | LP64D. The one cross target `weld` links by itself, for a program that needs no C library symbol. `rv64gcv` turns on the V extension and reaches the RVV lowering |
 | `riscv32_linux` | Experimental | Assembled | 64-bit integers legalized into register pairs. `ras` writes an ELF32 object for it. Nothing links it: `weld` does not take riscv32 and no cross `ld` is installed |
 | `riscv32_unknown` | Experimental | Compiled | The same backend, and no C library, so it refuses the division helpers rather than emit a call that cannot link. `ras` writes objects for Linux and the BSDs and not for `unknown`, so this spelling stops at the assembler |
 | `ppc64le_linux` | Experimental | Assembled | Little-endian ELFv2, assembled by `ras`, which has a PowerPC encoder |
 | `ppc64_linux` | Experimental | Compiled | Big-endian ELFv2, same backend. A separate architecture to `ras`, which has no encoder for it, so it needs GNU `as`. `ppc64-elfv1` is refused: ELFv1 is a different ABI, not a byte order |
-| `s390x_linux` | Experimental | Run under emulation | 64-bit z/Architecture, the first big-endian target, and the only cross target whose cross C library is installed here. Atomics, bit intrinsics, rotates, variadic definitions, checked arithmetic, TLS and inline assembly all lower; vectors are refused, because nothing implements the z13 vector facility. No register allocator; every virtual register lives in a frame slot. Needs z196, because the bit intrinsics use `popcnt`. Its `va_list` is the 32-byte block the s390x ELF ABI defines, so it crosses into C |
+| `s390x_linux` | Experimental | Run under emulation | 64-bit z/Architecture, big-endian, and the only cross target whose cross C library is installed here. Atomics, bit intrinsics, rotates, variadic definitions, checked arithmetic, TLS and inline assembly all lower; vectors are refused, because nothing implements the z13 vector facility. No register allocator; every virtual register lives in a frame slot. Needs z196, because the bit intrinsics use `popcnt`. Its `va_list` is the 32-byte block the s390x ELF ABI defines, so it crosses into C |
 | `mips64_linux`, `mips64el_linux` | Experimental | Compiled | N64, both byte orders, one backend. Scalars, aggregates by value, indirect and variadic calls; atomics, bit intrinsics, rotates, vectors, inline assembly and variadic definitions refused. O32 is not implemented and `mips` is refused with a hint |
 | `loongarch64_linux` | Experimental | Compiled | Nothing here assembles LoongArch, so nothing catches a mistake in the text |
 | `thumbv6m_*`, `thumbv7m_*` | Experimental | Compiled | Cortex-M, bare-metal ELF, Thumb only. No floating point, no 64-bit integers, no atomics, no vectors. Both refuse an access that declares less than the natural alignment of its type: ARMv6-M faults on one outright, and ARMv7-M faults on one whenever `CCR.UNALIGN_TRP` is set, which this backend emits no startup code to clear. ARMv6-M also refuses division |
@@ -190,8 +200,9 @@ name promises nothing about the ones after it.
 checked against an expected result on a machine of that architecture. It is not a
 judgement about how good the target is. Most cross targets are not run, and the reason
 is their missing C libraries rather than a missing emulator — QEMU user-mode is
-installed for all of them. s390x is the one architecture whose cross C library is
-installed, which is why it is the one that gets as far as a checked run.
+installed for all of them. s390x is the one cross target whose cross C library is
+installed, so it is the one cross target that gets a checked run. The Windows and macOS rows
+were checked on `windows-latest` and `macos-latest`.
 
 ---
 
@@ -221,7 +232,7 @@ gap and makes the self-built toolchain the default path.
 
 | | Item | Detail |
 |---|---|---|
-| ◐ | Fix Windows output | Three causes, below. The first is fixed. The second changed in source and has not been run on Windows. The third is open |
+| ◐ | Fix Windows output | Three causes, below. The first is fixed, and the second has run: the testcase suite passes on `windows-latest`. The third is open |
 | ◐ | Valid RV64G from the RISC-V backend | Every recorded program assembles under `clang --target=riscv64 -march=rv64g`, and the argument registers match what clang picks for the same signature. What is left is execution: nothing has run an RV64 binary, so the ABI is checked at the call boundary only. [#21](https://github.com/SkuldNorniern/lamina/issues/21) |
 | ◐ | Deterministic output on every backend | Fixed on x86_64 by ordering register sets, and checked: three compiles of one program gave identical assembly. The other backends need the same audit, because hash-ordered emission is invisible to a test that only compares program output |
 
@@ -231,9 +242,9 @@ causes:
 1. ~~**`writebyte` emits a Linux syscall.**~~ Fixed: the Windows arm routes the byte
    through `putchar`, and `write` and `read` have Windows arms of their own. Every BSD,
    Redox and later Artery still land on the Linux fallback.
-2. **The PE emitter imports everything from `kernel32.dll`.** `weld/src/emit/pe.rs` now
-   sends symbols outside a kernel32 list to `msvcrt.dll`. Nobody has run a PE built this
-   way on Windows yet, so the fix is unverified.
+2. ~~**The PE emitter imports everything from `kernel32.dll`.**~~ `weld` no longer guesses
+   `msvcrt.dll`. Since weld 0.2.1, an undefined symbol on PE is a link error. The testcase
+   suite passes on `windows-latest`.
 3. **No CRT is requested for Windows links.** The Windows arm of
    `build_weld_linker_args` in `src/mir_codegen/link.rs` is still empty, while Linux gets
    `-lc` and macOS gets `-lSystem`. Open.
@@ -288,10 +299,10 @@ Structure. Adding an architecture should mean writing one module, not editing a 
 | ○ | Calling conventions described in MIR | Conventions vary enough between targets to belong in the machine IR as data rather than in per-backend code. WebAssembly differs again. [#15](https://github.com/SkuldNorniern/lamina/issues/15) |
 | ○ | AArch64 binary emission | The assembly path works. A direct binary path to a linked Linux executable does not, since `weld` cannot link AArch64 Linux yet |
 | ○ | Promote AArch64 | `aarch64_linux` to tested and `aarch64_macos` from partial to tested, once their output is run and checked rather than read |
-| ◐ | `ld` command-line parity in `weld` | Accepted: `-static`, `-shared`, `-r`, `--gc-sections`, `--rpath`, `--start-group`, `--strip-all`, `--build-id`, `--Map`, `-z`, and response files. `--target` names the target operating system and an unknown value is an error listing the accepted set, rather than a silent default. `-static` fails when the program needs glibc, because glibc's IFUNC resolvers are not supported. `-shared` writes an `ET_DYN` file that nothing has loaded. Missing: `-T`, `--whole-archive`, `--defsym`, `-u`, `--wrap`. `-T` and `-static` come first, since 0.4 depends on them |
+| ◐ | `ld` command-line parity in `weld` | Accepted: `-static`, `-shared`, `-r`, `--gc-sections`, `--rpath`, `--start-group`, `--strip-all`, `--build-id`, `--Map`, `-z`, and response files. `-e` is honoured for the entry point and `-h` is the soname option, as in `ld`. `--target` names the target operating system and an unknown value is an error listing the accepted set, rather than a silent default. `-static` fails when the program needs glibc, because glibc's IFUNC resolvers are not supported. `-shared` writes an `ET_DYN` file that nothing has loaded. Missing: `-T`, `--whole-archive`, `--defsym`, `-u`, `--wrap`. `-T` and `-static` come first, since 0.4 depends on them |
 | ● | Archive support in `weld` | Members of a `.a` are pulled in on demand when named with `-l` or given as a file, including cycles inside `--start-group`/`--end-group`. Lookup uses `.a` files exclusively |
 | ◐ | Hostile input in `weld` | Symbol and relocation reads in the object readers are bounds-checked, the Mach-O symbol table and the ELF `RELA` stride are validated against the section they came from, and a reservation derived from a header field cannot be unbounded. A malformed object is a link error rather than a panic |
-| ◐ | Mach-O objects from `ras` | `ras` writes x86_64 and arm64 Mach-O objects, and the Lamina driver uses them for `x86_64_macos` and `aarch64_macos`. Nothing has run one on macOS. ELF carries every encoded architecture, COFF/PE is x86_64 only |
+| ◐ | Mach-O objects from `ras` | `ras` writes x86_64 and arm64 Mach-O objects, and the Lamina driver uses them for `x86_64_macos` and `aarch64_macos`. The `aarch64_macos` ones run on `macos-latest`. Nothing has run an `x86_64_macos` one. ELF carries every encoded architecture, COFF/PE is x86_64 only |
 | ◐ | Architectures `ras` encodes | x86_64, aarch64, riscv32, riscv64 and little-endian ppc64le, with riscv32 writing ELF32 and the rest ELF64. Big-endian ppc64, s390x, mips64, LoongArch64, armv7 and Cortex-M have no encoder and fall back to GNU `as` |
 | ○ | Relocation parity in `weld` | Even coverage across ELF, Mach-O, and PE instead of the current ELF-first depth, and a PE path with a real import table |
 | ● | Support predicates in `ras` that match the writers | The object-support predicate now names what each writer does: ELF for every encoded architecture, Mach-O for x86_64 and aarch64, COFF for x86_64 alone. A combination outside that is refused by name instead of advertised |
@@ -354,6 +365,8 @@ Unit tests and the testcase suite run on Linux, Windows and macOS: every recorde
 program is compiled, run and its output diffed against the expected one. Codegen
 metrics are compared against a committed baseline, so a change in instruction, spill,
 call, branch or frame counts is reported rather than noticed later.
+
+In 0.2.0 the suite passes all 176 cases on `ubuntu-latest`, `windows-latest` and `macos-latest`. The macOS runner is arm64. Before that, macOS passed 10 of 176 and Windows 171.
 
 What still only runs by hand matters more: the differential fuzzers that compare
 generated programs against `clang`, the cross-backend assemble sweep, and the allocator
