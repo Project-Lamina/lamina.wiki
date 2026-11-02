@@ -859,6 +859,11 @@ usable by a C library compiled by someone else.
 
 An undefined entry is a statement that the ABI names no layout, not an omission.
 
+Two targets depart from their architecture's row, because the OS defines its own:
+Win64 and Darwin AArch64 both make `va_list` a plain pointer. Lamina reserves the
+architecture's size on those targets and keeps the pointer at offset 0, so a `va_list`
+handed to C still reads correctly; the bytes past the pointer are unused.
+
 ---
 
 ## Target spellings
